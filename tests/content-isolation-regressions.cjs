@@ -1758,3 +1758,316 @@ test('turn indicator hover attachments, counter, and command exit codes translat
     assert.equal(domTw.window.document.getElementById('lc-folder').textContent, 'folder');
     assert.equal(domTw.window.document.getElementById('lc-drive').textContent, 'drive');
 });
+
+test('feeds, credentials, reactions, session search and coordinator icons translate in SC and TC', async t => {
+    const w = await fixture(t, '<!doctype html><html><body></body></html>', win => {
+        win.setTimeout = () => 0;
+    });
+    const doc = w.document;
+    const add = html => { const el = doc.createElement('div'); el.innerHTML = html; doc.body.append(el); return el; };
+
+    // 动态模板：回复数、凭据/插件前缀、上传、自动化运行、后台代理、表情回应、按键冲突
+    const dynBox = add([
+        '<span>1 reply</span>',
+        '<span>3 replies</span>',
+        '<span>Permission: filesystem</span>',
+        '<span>Plugin: dynatrace</span>',
+        '<span>Project: MyRepo</span>',
+        '<span>Uploading diagram.png...</span>',
+        '<span>Running “Daily Sync” now</span>',
+        '<span>2 agents working quietly in the background. Anything that needs your input will show up here.</span>',
+        '<span>You reacted with thumbs up</span>',
+        '<span>Remove heart reaction</span>',
+        '<span>Conflicts with "Open Terminal" (press Enter to replace)</span>',
+        '<button>Add secret</button>',
+        '<button>View plan</button>'
+    ].join('|'));
+
+    // 贴合 v2.36.0 真实 main.js DOM 结构与分段 JSX（feeds-view、悬浮撰写栏状态与计数徽章、拆段搜索、凭据弹窗）
+    const feed = add('<div data-testid="feeds-view">' +
+        '<header><h1>Feeds</h1><button>Reset (3 cleared)</button></header>' +
+        '<div data-testid="feed-caught-up"><button>Show all (12)</button><button>Restore 4 cleared</button></div>' +
+        '<section><h3>Deliverable</h3><span>Earlier</span><button>Inspect</button><button>Respond</button><button>Looks good</button><span>Subagent needs approval</span></section>' +
+        '</div>');
+
+    const workerSec = doc.createElement('section');
+    const workerH3 = doc.createElement('h3');
+    workerH3.textContent = 'Subagent worker';
+    const workerP = doc.createElement('p');
+    const workerParent = doc.createElement('span');
+    workerParent.textContent = 'parent conversation';
+    workerP.append(doc.createTextNode('Worker'), doc.createTextNode(' spawned from'), doc.createTextNode(' '), workerParent, doc.createTextNode('.'));
+    workerSec.append(workerH3, workerP);
+    feed.appendChild(workerSec);
+
+    const cred = add('<div data-testid="credential-modal">' +
+        '<span id="cred-kind-label">Type</span>' +
+        '<label for="cred-raw-env">Key</label>' +
+        '<label for="cred-raw-val">Value</label>' +
+        '<span data-testid="credential-auth-pill">Env var</span>' +
+        '<button data-testid="credential-rotate-1" aria-label="Replace MyKey">Replace</button>' +
+        '<div data-testid="delete-credential-modal"></div>' +
+        '</div>');
+    const delModal = cred.querySelector('[data-testid="delete-credential-modal"]');
+    const delKey = doc.createElement('strong');
+    delKey.textContent = 'API_KEY';
+    delModal.append(
+        doc.createTextNode('Are you sure you want to delete'),
+        doc.createTextNode(' '),
+        delKey,
+        doc.createTextNode('?'),
+        doc.createTextNode(' '),
+        doc.createTextNode('Deleted secrets cannot be recovered.')
+    );
+
+    const search = add('<div data-testid="agent-remote-session-search">' +
+        '<div data-testid="agent-remote-session-search-older-banner"><span>Searching 50 loaded messages — older history available</span></div>' +
+        '<div data-testid="agent-remote-session-search-empty">No messages matching “foo” in loaded messages.</div>' +
+        '</div>');
+
+    const sidebar = add('<button type="button" data-testid="aux-pane-floating-composer-status" data-floating-composer-status="true" aria-label="Canceling — restore split view"><span>Canceling</span></button>' +
+        '<span data-testid="aux-pane-floating-composer-attachment-badge"><span>2 Attached</span></span>' +
+        '<span data-testid="aux-pane-floating-composer-attachment-badge" id="compact-attach"><span>2<span> Attached</span></span></span>' +
+        '<span data-testid="aux-pane-floating-composer-comment-badge"><span>2 Comments</span></span>' +
+        '<span data-testid="aux-pane-floating-composer-comment-badge" id="compact-comment"><span>1<span> Comment</span></span></span>' +
+        '<button data-testid="chat-composer-attachment-remove" aria-label="Remove spec.pdf"></button>' +
+        '<button data-testid="agents-hide-non-admin-btn">Hide non-admin (5)</button>' +
+        '<button data-testid="agents-show-all-btn">Show all (2 hidden)</button>' +
+        '<button data-testid="coordinator-icon-option-Rocket" aria-label="Rocket"></button>' +
+        '<div id="hover-card"><div><span>Canceling</span></div><div>Forked from MainTask</div><div><span data-testid="conversation-hover-card-kind">Scheduled</span></div><div>Updated 11:24 AM</div></div>');
+
+    const rc = doc.createElement('p');
+    const rcBtn = doc.createElement('button');
+    rcBtn.textContent = 'copy link';
+    rc.append(doc.createTextNode('Scan the code to open this device in Remote Control, or'), doc.createTextNode(' '), rcBtn, doc.createTextNode('.'));
+    doc.body.appendChild(rc);
+
+    // React 拆段 TextNodes（真实数组拆分结构）
+    const splitReset = doc.createElement('button');
+    splitReset.append(doc.createTextNode('Reset ('), doc.createTextNode('6'), doc.createTextNode(' cleared)'));
+    feed.appendChild(splitReset);
+
+    const splitRestore = doc.createElement('button');
+    splitRestore.append(doc.createTextNode('Restore '), doc.createTextNode('8'), doc.createTextNode(' cleared'));
+    feed.appendChild(splitRestore);
+
+    const splitOlder = doc.createElement('div');
+    splitOlder.setAttribute('data-testid', 'agent-remote-session-search-older-banner');
+    const splitOlderSpan = doc.createElement('span');
+    splitOlderSpan.append(doc.createTextNode('Searching '), doc.createTextNode('50'), doc.createTextNode(' loaded'), doc.createTextNode(' '), doc.createTextNode('messages'), doc.createTextNode(' \u2014 older history available'));
+    splitOlder.appendChild(splitOlderSpan);
+    doc.body.appendChild(splitOlder);
+
+    await settle();
+
+    assert.equal(
+        dynBox.textContent,
+        '1 条回复|3 条回复|权限：filesystem|插件：dynatrace|项目：MyRepo|正在上传 diagram.png...|正在立即运行“Daily Sync”|2 个智能体正在后台静默运行。需要您输入的任何事项都会显示在这里。|您回应了 赞|移除 爱心 回应|与“Open Terminal”冲突（按 Enter 替换）|添加密钥|查看计划'
+    );
+    assert.equal(feed.querySelector('h1').textContent, '动态');
+    assert.equal(feed.querySelector('header button').textContent, '重置 (3 已清除)');
+    assert.equal(splitReset.textContent, '重置 (6 已清除)');
+    assert.equal(splitRestore.textContent, '恢复 8 条已清除');
+    assert.equal(feed.querySelector('[data-testid="feed-caught-up"]').textContent, '显示全部 (12)恢复 4 条已清除');
+    assert.equal(feed.querySelector('h3').textContent, '交付物');
+    assert.equal(feed.querySelector('section').textContent, '交付物更早检查回复看起来不错子代理需要批准');
+    assert.equal(workerP.textContent, '工作器派生自父级会话。');
+
+    assert.equal(cred.querySelector('#cred-kind-label').textContent, '类型');
+    assert.equal(cred.querySelector('label[for="cred-raw-env"]').textContent, '键');
+    assert.equal(cred.querySelector('label[for="cred-raw-val"]').textContent, '值');
+    assert.equal(cred.querySelector('[data-testid="credential-auth-pill"]').textContent, '环境变量');
+    assert.equal(cred.querySelector('[data-testid="credential-rotate-1"]').textContent, '替换');
+    assert.equal(cred.querySelector('[data-testid="credential-rotate-1"]').getAttribute('aria-label'), '替换 MyKey');
+    assert.equal(delModal.textContent, '确定要删除 API_KEY吗？已删除的密钥无法恢复。');
+
+    assert.equal(search.querySelector('[data-testid="agent-remote-session-search-older-banner"]').textContent, '正在搜索 50 条已加载的消息 — 有更早的历史记录可用');
+    assert.equal(splitOlderSpan.textContent, '正在搜索 50 条已加载的消息 — 有更早的历史记录可用');
+    assert.equal(search.querySelector('[data-testid="agent-remote-session-search-empty"]').textContent, '没有匹配“foo”的消息（仅限已加载消息）。');
+
+    assert.equal(sidebar.querySelector('[data-testid="aux-pane-floating-composer-status"]').textContent, '正在取消');
+    assert.equal(sidebar.querySelector('[data-testid="aux-pane-floating-composer-status"]').getAttribute('aria-label'), '正在取消 — 恢复拆分视图');
+    assert.equal(sidebar.querySelector('[data-testid="aux-pane-floating-composer-attachment-badge"]').textContent, '2 项已附加');
+    assert.equal(sidebar.querySelector('#compact-attach').textContent, '2 项已附加');
+    assert.equal(sidebar.querySelector('[data-testid="aux-pane-floating-composer-comment-badge"]').textContent, '2 条评论');
+    assert.equal(sidebar.querySelector('#compact-comment').textContent, '1 条评论');
+    assert.equal(sidebar.querySelector('[data-testid="chat-composer-attachment-remove"]').getAttribute('aria-label'), '移除 spec.pdf');
+    assert.equal(sidebar.querySelector('[data-testid="agents-hide-non-admin-btn"]').textContent, '隐藏非管理员 (5)');
+    assert.equal(sidebar.querySelector('[data-testid="agents-show-all-btn"]').textContent, '显示全部 (2 已隐藏)');
+    assert.equal(sidebar.querySelector('[data-testid="coordinator-icon-option-Rocket"]').getAttribute('aria-label'), '火箭');
+    assert.equal(sidebar.querySelector('#hover-card').textContent, '正在取消分支自 MainTask已排期已更新 11:24 AM');
+    assert.equal(rc.textContent, '扫描二维码以在远程控制中打开此设备，或复制链接。');
+
+    // 反向隔离断言：脱离限定容器的通用单词与 AI 回复隔离区不得被误译
+    const plainWords = add([
+        '<span>Type</span>', '<span>Key</span>', '<span>Value</span>', '<span>Replace</span>',
+        '<span>Inspect</span>', '<span>Respond</span>', '<span>Deliverable</span>', '<span>Earlier</span>',
+        '<span>Feeds</span>', '<span>Canceling</span>', '<span>Attached</span>', '<span>Worker</span>',
+        '<span>Rocket</span>', '<span>Package</span>'
+    ].join('|'));
+    const aiReply = add('<div data-testid="planner-response-text"><span>1 reply</span>|<span>Plugin: dynatrace</span>|<span>Reset (3 cleared)</span></div>');
+
+    // React 原地更新计数文本节点后，译文前后缀与数字保持同步
+    splitReset.childNodes[1].data = '9';
+    splitOlderSpan.childNodes[1].data = '120';
+    await settle();
+
+    assert.equal(plainWords.textContent, 'Type|Key|Value|Replace|Inspect|Respond|Deliverable|Earlier|Feeds|Canceling|Attached|Worker|Rocket|Package');
+    assert.equal(aiReply.textContent, '1 reply|Plugin: dynatrace|Reset (3 cleared)');
+    assert.equal(splitReset.textContent, '重置 (9 已清除)');
+    assert.equal(splitOlderSpan.textContent, '正在搜索 120 条已加载的消息 — 有更早的历史记录可用');
+
+    // 繁体模式验证（TW 术语、拆段搜索无结果、外掛程式与新图标）
+    const domTw = createDom('<!doctype html><html><body></body></html>');
+    t.after(() => domTw.window.close());
+    const winTw = domTw.window;
+    const docTw = winTw.document;
+    winTw.setTimeout = () => 0;
+    winTw.eval(loadRuntime({ traditional: true }));
+
+    const twBox = docTw.createElement('div');
+    twBox.innerHTML = [
+        '<div data-testid="feeds-view"><h1>Feeds</h1><section><h3>Deliverable</h3><span>Earlier</span></section></div>',
+        '<div data-testid="credential-modal"><span id="cred-kind-label">Type</span><span data-testid="credential-auth-pill">Env var</span></div>',
+        '<div data-testid="settings-search-empty">No settings match “proxy”</div>',
+        '<span data-testid="aux-pane-floating-composer-comment-badge"><span>2<span> Comments</span></span></span>',
+        '<span data-testid="aux-pane-floating-composer-attachment-badge"><span>3<span> Attached</span></span></span>',
+        '<button data-testid="coordinator-icon-option-Package" aria-label="Package"></button>',
+        '<span>Plugin: arize-skills</span>',
+        '<span>1 reply</span>'
+    ].join('');
+    docTw.body.append(twBox);
+
+    const splitSettingsEmpty = docTw.createElement('div');
+    splitSettingsEmpty.setAttribute('data-testid', 'settings-search-empty');
+    splitSettingsEmpty.append(docTw.createTextNode('No settings match \u201c'), docTw.createTextNode('proxy'), docTw.createTextNode('\u201d'));
+    docTw.body.append(splitSettingsEmpty);
+
+    await settle();
+
+    assert.equal(twBox.querySelector('h1').textContent, '動態');
+    assert.equal(twBox.querySelector('h3').textContent, '交付項目');
+    assert.equal(twBox.querySelector('section span').textContent, '較早');
+    assert.equal(twBox.querySelector('#cred-kind-label').textContent, '類型');
+    assert.equal(twBox.querySelector('[data-testid="credential-auth-pill"]').textContent, '環境變數');
+    assert.equal(twBox.querySelector('[data-testid="settings-search-empty"]').textContent, '沒有符合「proxy」的設定');
+    assert.equal(splitSettingsEmpty.textContent, '沒有符合「proxy」的設定');
+    assert.equal(twBox.querySelector('[data-testid="aux-pane-floating-composer-comment-badge"]').textContent, '2 則評論');
+    assert.equal(twBox.querySelector('[data-testid="aux-pane-floating-composer-attachment-badge"]').textContent, '3 項已附加');
+    assert.equal(twBox.querySelector('[data-testid="coordinator-icon-option-Package"]').getAttribute('aria-label'), '套件');
+    assert.ok(twBox.textContent.includes('外掛程式：arize-skills'));
+    assert.ok(twBox.textContent.includes('1 則回覆'));
+});
+
+test('v2.37.0 theme apply, remote automation chat setup, thread quote/reactions, mention headers and link title errors translate in SC & TC with isolation', async t => {
+    const html = `
+      <div>
+        <button id="t-apply" data-testid="plugin-theme-apply" aria-label="Apply Solarized Dark">Apply</button>
+        <button id="t-add" data-testid="plugin-theme-apply" aria-label="Add &amp; apply Solarized Dark">Add &amp; apply</button>
+        <button id="t-adding" data-testid="plugin-theme-apply" aria-label="Adding Solarized Dark">Adding...</button>
+        <button id="t-enable" data-testid="plugin-theme-apply" aria-label="Enable &amp; apply Solarized Dark">Enable &amp; apply</button>
+        <button id="t-enabling" data-testid="plugin-theme-apply" aria-label="Enabling Solarized Dark">Enabling...</button>
+        <section id="auto-card" data-testid="remote-automation-chat-card" aria-label="Set up remote automation in chat">
+          <p id="auto-title">Set up or change a remote automation in chat</p>
+          <p id="auto-desc">Describe what should run and when — the agent will ask any follow-up questions and configure the schedule for you.</p>
+          <button id="auto-btn">Set up in chat</button>
+        </section>
+        <button id="edit-chat" data-testid="cloud-trigger-detail-edit-in-chat" aria-label="Edit Daily Digest in chat">Edit in chat</button>
+        <button id="copy-link" data-testid="session-copy-thread-link" aria-label="Copy thread link">Copy thread link</button>
+        <button id="copied-link" data-testid="session-copy-thread-link" aria-label="Thread link copied">Copied thread link</button>
+        <button id="quote-btn" data-testid="session-message-quote-block">
+          <span id="quote-sender" class="truncate font-medium">Message</span>
+          <span id="quote-snippet" class="truncate text-muted-foreground">Message</span>
+        </button>
+        <div id="quote-unloaded" data-testid="session-message-quote-block"><span>Quoted message</span></div>
+        <button id="react-add" data-testid="session-reaction-details-toggle">React with 🔥</button>
+        <button id="react-rm" data-testid="session-reaction-details-toggle">Remove your reaction</button>
+        <div id="m-agents" data-testid="chat-mention-section-header">Agents</div>
+        <div id="m-people" data-testid="chat-mention-section-header">People</div>
+        <span id="from-settings" data-testid="permissions-default-tag">From settings</span>
+        <div id="signin-err">
+          <span id="signin-msg">Sign-in is currently unavailable.</span>
+          <button id="signin-retry" aria-label="Retry loading sign-in for Linear">Try again</button>
+        </div>
+        <div id="link-errs">
+          <span id="le-1">Couldn't load link title</span>
+          <span id="le-2">Couldn't load Google Docs link title</span>
+          <span id="le-3">You don't have access to this Google Docs link, so its title couldn't be added.</span>
+          <span id="le-4">Timed out fetching the link's title.</span>
+          <span id="le-5">Couldn't fetch the Notion link's title.</span>
+        </div>
+        <div id="plain-isolation">
+          <span id="iso-apply">Apply</span>
+          <span id="iso-people">People</span>
+          <span id="iso-message">Message</span>
+          <span id="iso-react">React with TypeScript</span>
+        </div>
+      </div>
+    `;
+
+    const w = await fixture(t, html);
+    const d = w.document;
+    assert.equal(d.getElementById('t-apply').textContent, '应用');
+    assert.equal(d.getElementById('t-apply').getAttribute('aria-label'), '应用 Solarized Dark');
+    assert.equal(d.getElementById('t-add').textContent, '添加并应用');
+    assert.equal(d.getElementById('t-add').getAttribute('aria-label'), '添加并应用 Solarized Dark');
+    assert.equal(d.getElementById('t-adding').textContent, '正在添加...');
+    assert.equal(d.getElementById('t-adding').getAttribute('aria-label'), '正在添加 Solarized Dark');
+    assert.equal(d.getElementById('t-enable').textContent, '启用并应用');
+    assert.equal(d.getElementById('t-enable').getAttribute('aria-label'), '启用并应用 Solarized Dark');
+    assert.equal(d.getElementById('t-enabling').textContent, '正在启用...');
+    assert.equal(d.getElementById('t-enabling').getAttribute('aria-label'), '正在启用 Solarized Dark');
+    assert.equal(d.getElementById('auto-card').getAttribute('aria-label'), '在对话中设置远程自动化');
+    assert.equal(d.getElementById('auto-title').textContent, '在对话中设置或修改远程自动化');
+    assert.equal(d.getElementById('auto-desc').textContent, '描述需要运行的内容及时间 — 智能体将询问后续问题并为您配置定时计划。');
+    assert.equal(d.getElementById('auto-btn').textContent, '在对话中设置');
+    assert.equal(d.getElementById('edit-chat').textContent, '在对话中编辑');
+    assert.equal(d.getElementById('edit-chat').getAttribute('aria-label'), '在对话中编辑 Daily Digest');
+    assert.equal(d.getElementById('copy-link').getAttribute('aria-label'), '复制讨论串链接');
+    assert.equal(d.getElementById('copied-link').getAttribute('aria-label'), '已复制讨论串链接');
+    assert.equal(d.getElementById('copied-link').textContent, '已复制讨论串链接');
+    assert.equal(d.getElementById('quote-sender').textContent, '消息');
+    assert.equal(d.getElementById('quote-snippet').textContent, 'Message');
+    assert.equal(d.getElementById('quote-unloaded').textContent, '引用的消息');
+    assert.equal(d.getElementById('react-add').textContent, '回应 🔥');
+    assert.equal(d.getElementById('react-rm').textContent, '移除您的表情回应');
+    assert.equal(d.getElementById('m-agents').textContent, '智能体');
+    assert.equal(d.getElementById('m-people').textContent, '人员');
+    assert.equal(d.getElementById('from-settings').textContent, '来自设置');
+    assert.equal(d.getElementById('signin-msg').textContent, '登录当前不可用。');
+    assert.equal(d.getElementById('signin-retry').getAttribute('aria-label'), '重试加载 Linear 的登录');
+    assert.equal(d.getElementById('le-1').textContent, '无法加载链接标题');
+    assert.equal(d.getElementById('le-2').textContent, '无法加载 Google Docs 链接标题');
+    assert.equal(d.getElementById('le-3').textContent, '您无权访问此 Google Docs 链接，因此无法添加其标题。');
+    assert.equal(d.getElementById('le-4').textContent, '获取链接标题超时。');
+    assert.equal(d.getElementById('le-5').textContent, '无法获取 Notion 链接标题。');
+    assert.equal(d.getElementById('iso-apply').textContent, 'Apply');
+    assert.equal(d.getElementById('iso-people').textContent, 'People');
+    assert.equal(d.getElementById('iso-message').textContent, 'Message');
+    assert.equal(d.getElementById('iso-react').textContent, 'React with TypeScript');
+
+    const domTw = createDom(html);
+    t.after(() => domTw.window.close());
+    domTw.window.setTimeout = () => 0;
+    domTw.window.eval(loadRuntime({ traditional: true }));
+    await settle();
+    const dt = domTw.window.document;
+    assert.equal(dt.getElementById('t-apply').textContent, '套用');
+    assert.equal(dt.getElementById('t-apply').getAttribute('aria-label'), '套用 Solarized Dark');
+    assert.equal(dt.getElementById('t-add').textContent, '新增並套用');
+    assert.equal(dt.getElementById('t-add').getAttribute('aria-label'), '新增並套用 Solarized Dark');
+    assert.equal(dt.getElementById('t-enable').textContent, '啟用並套用');
+    assert.equal(dt.getElementById('auto-title').textContent, '在對話中設定或變更遠端自動化');
+    assert.equal(dt.getElementById('auto-desc').textContent, '描述需要執行的內容與時間 — 代理將詢問後續問題並為您設定排程。');
+    assert.equal(dt.getElementById('edit-chat').getAttribute('aria-label'), '在對話中編輯 Daily Digest');
+    assert.equal(dt.getElementById('quote-sender').textContent, '訊息');
+    assert.equal(dt.getElementById('quote-snippet').textContent, 'Message');
+    assert.equal(dt.getElementById('react-add').textContent, '回應 🔥');
+    assert.equal(dt.getElementById('m-agents').textContent, '代理');
+    assert.equal(dt.getElementById('m-people').textContent, '人員');
+    assert.equal(dt.getElementById('signin-msg').textContent, '目前無法登入。');
+    assert.equal(dt.getElementById('signin-retry').getAttribute('aria-label'), '重試載入 Linear 的登入');
+    assert.equal(dt.getElementById('le-2').textContent, '無法載入 Google Docs 連結標題');
+    assert.equal(dt.getElementById('le-3').textContent, '您沒有此 Google Docs 連結的存取權限，因此無法新增其標題。');
+    assert.equal(dt.getElementById('iso-react').textContent, 'React with TypeScript');
+});

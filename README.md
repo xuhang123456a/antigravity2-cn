@@ -4,7 +4,7 @@
 
 **零依赖纯 Node.js 原生注入 · 支持简繁双语 · 一键安装与无损还原**
 
-[![Version](https://img.shields.io/badge/Antigravity-v2.35.1%2B-blue?style=flat-square)](https://antigravity.google/download)
+[![Version](https://img.shields.io/badge/Antigravity-v2.37.0%2B-blue?style=flat-square)](https://antigravity.google/download)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat-square)](#-快速开始)
 [![Tests](https://github.com/qqxpee/antigravity2-cn/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/qqxpee/antigravity2-cn/actions/workflows/tests.yml)
 [![Stars](https://img.shields.io/github/stars/qqxpee/antigravity2-cn?style=flat-square&color=yellow)](https://github.com/qqxpee/antigravity2-cn/stargazers)
@@ -30,7 +30,7 @@
 ## 📸 效果预览
 
 > [!NOTE]
-> 以下截图录制于项目立项初期的 **Antigravity v2.0.10**（2026-05），仅作汉化效果与风格参考；当前已持续跟进适配至 **v2.35.1+**，最新版 UI 与新增面板（如 Swarm、Sidecar、MCP 市场、原生弹窗等）均已覆盖。
+> 以下截图录制于项目立项初期的 **Antigravity v2.0.10**（2026-05），仅作汉化效果与风格参考；当前已持续跟进适配至 **v2.37.0+**，最新版 UI 与新增面板（如 Swarm、Sidecar、插件/MCP 市场、远程自动化、原生弹窗等）均已覆盖。
 
 <details>
 <summary><b>👉 点击展开早期版本汉化效果截图（Antigravity v2.0.10 时期）</b></summary>
@@ -136,11 +136,12 @@ node localization_engine.js --brand-title translated
 <summary><b>3. 为什么 Windows 更新后变回英文？macOS 如何升级新版？</b></summary>
 
 - **平台机制差异**：
-  - **Windows**：Antigravity 内置 `electron-updater`（NSIS，`autoDownload = true`、`autoInstallOnAppQuit = true`），退出软件时会在后台静默覆盖 `resources/app.asar`，导致下次打开变回英文。
+  - **Windows**：Antigravity 内置 `electron-updater`（NSIS），在客户端执行官方更新时会覆盖 `resources/app.asar`，导致原版更新后恢复为英文。
   - **macOS**：汉化后应用包采用本地 ad-hoc 重签名（`codesign --sign -`），designated requirement 仅匹配当前包的 `cdhash`。内置自动更新（`Squirrel.framework`）在校验阶段会拦截覆盖（`did not pass validation`），因此不会“更新后变回英文”，而是停留在旧版。
-- **Windows 恢复方式**：
-  - **手动恢复**：完全退出软件，重新双击 **`双击安装中文汉化.bat`**。
-  - **自动自检启动**：使用 **`启动Antigravity(自动检查汉化).bat`**（底层调用 `node scripts/ensure_localized.js --fix --launch`）启动软件。它会在启动前检查 `app.asar` 是否含汉化标记；若已被官方更新覆盖且客户端未运行，会自动沿用上次的 `--tw` / `--brand-title` 偏好以 `--no-kill` 重新注入后再拉起客户端（若修复失败会中止启动并报错，不会直接启动英文版；如需显式切换简繁可附加 `--sc` 或 `--tw`）。
+- **Windows 自动恢复与兜底方式**：
+  - **更新后自动无感恢复（已内置，无需额外配置）**：安装汉化时会自动在 `dist/updater.js` 注入轻量更新钩子。当您在客户端点击 **“重启以更新”** 时，钩子仅在更新瞬间按需拉起一次性后台自愈任务（`scripts/ensure_localized.js --after-update`），等待 NSIS 安装完成后自动沿用上次的简繁 / 品牌偏好以 `--no-kill` 重新注入汉化，再自动拉起已汉化的新版本并退出。**平时 0 常驻进程、0 开机自启项**；卸载还原官方英文时钩子随备份一并清除；如需排查可查看日志 `%APPDATA%\Antigravity\after-update.log`。
+  - **手动下载安装包覆盖后**：若您是手动下载官方 `.exe` 覆盖安装，完全退出软件后重新双击 **`双击安装中文汉化.bat`** 即可。
+  - **自动自检启动器（可选兜底）**：使用 **`启动Antigravity(自动检查汉化).bat`**（底层调用 `node scripts/ensure_localized.js --fix --launch`）启动软件。它会在启动前检查 `app.asar` 是否含汉化标记；若已被官方更新覆盖且客户端未运行，会自动沿用上次的 `--tw` / `--brand-title` 偏好以 `--no-kill` 重新注入后再拉起客户端（若修复失败会中止启动并报错，不会直接启动英文版；如需显式切换简繁可附加 `--sc` 或 `--tw`）。
 - **macOS 升级方式**：前往 [antigravity.google/download](https://antigravity.google/download) 下载最新版 DMG 覆盖安装 `Antigravity.app`，再重新双击 **`双击安装中文汉化.command`** 即可。
 
 </details>
@@ -196,7 +197,7 @@ node localization_engine.js --brand-title translated
 - **`page_main.json`**：主对话区、编辑器、工作区及核心交互文案
 - **`page_agents.json`**：智能体 / 子代理 / Swarm 协作相关文案
 - **`page_settings.json`**：详细设置面板与权限二级菜单对照
-- **`page_mcp_knowledge.json`**：官方 MCP 服务器及知识库说明翻译
+- **`page_mcp_knowledge.json`**：官方与合作伙伴插件 / MCP 市场及知识库说明翻译
 
 ```json
 "Original English Text": "您的中文翻译"
@@ -221,7 +222,7 @@ node localization_engine.js --brand-title translated
 3. **精准注入点**：
    - `preload.js`：采用 `WeakMap` / `WeakSet` 与 Shadow DOM 穿透，启动微任务合批的 `MutationObserver` 引擎，在严格隔离代码编辑器、终端与消息正文的前提下动态汉化 UI，并拦截原生右键菜单 IPC。
    - `utils.js`：在主窗口加载并校验目标来源后，向 Sidecar 伴生面板子框架（`http(s)://` 与 `plugin://`）注入动态汉化运行时。
-   - `menu.js` / `tray.js` / `updater.js` / `loadingOverlay.js`：汉化系统级标题栏菜单、托盘菜单、更新检查弹窗以及启动加载页（`正在加载 Antigravity…`）。
+   - `menu.js` / `tray.js` / `updater.js` / `loadingOverlay.js`：汉化系统级标题栏菜单、托盘菜单、更新检查弹窗以及启动加载页（`正在加载 Antigravity…`），并在 Windows 下向 `updater.js` 注入按需一次性更新自愈钩子。
    - 主进程原生弹窗与内置页（`main.js`、`ipcHandlers.js`、`remoteManager.js`、`sshPrompts.js`、`deviceChooser.js`、`webauthn.js`、`webviewPopupSecurity.js`、`provisionSplash.js`）：覆盖退出确认框、macOS Dock 菜单、WSL 初始化与报错、SSH 安全密钥提示、设备/Passkey 选择与弹窗连接安全信息。
 
 #### 项目文件结构
@@ -239,9 +240,9 @@ node localization_engine.js --brand-title translated
 
 </details>
 
-### 2. 版本升级差异扫描与 MCP 自动对齐（欢迎社区共建）
+### 2. 版本升级差异扫描与插件/MCP 市场自动对齐（欢迎社区共建）
 
-Antigravity 2.x 的前端 SPA 与“添加 MCP 服务器 (Add MCP Server)”目录由客户端内置 `language_server` 与云端 RPC 动态提供。版本升级时无需逐页截图，可使用内置 [`scripts/dev_tool.js`](scripts/dev_tool.js) 自动提取差异：
+Antigravity 2.x 的前端 SPA 由客户端内置 `language_server` 提供，官方与合作伙伴插件/MCP 市场目录会同步缓存在本地 `~/.gemini/antigravity/cache/marketplaces/`。版本升级时无需逐页截图，可使用内置 [`scripts/dev_tool.js`](scripts/dev_tool.js) 自动提取差异：
 
 1. 启动最新版 Antigravity 客户端（确保后台 `language_server` 进程正在运行）。
 2. 在项目根目录扫描差异并更新翻译：
@@ -249,15 +250,15 @@ Antigravity 2.x 的前端 SPA 与“添加 MCP 服务器 (Add MCP Server)”目�
    # 1. 扫描全量界面、悬浮提示与模板字面量差异 -> scratch/untranslated_ui_diff.json
    node scripts/dev_tool.js scan-ui
 
-   # 2. 对比官方 MCP 目录变更 -> scratch/mcp_catalog_diff.json
-   node scripts/dev_tool.js dump-mcp
+   # 2. 扫描本地官方/合作伙伴插件与 MCP 市场变更 -> scratch/marketplace_catalog_diff.json
+   node scripts/dev_tool.js scan-marketplace
    ```
 3. 将 `scratch/` 增量文件交由 AI 助手或手动补充至 `dicts/` 与 `dicts_tw/`（必要时更新 `src/preload_runtime.js` 动态规则）。
 4. 运行校验并更新基准，清理 `scratch/` 后即可测试并提交 PR：
    ```bash
    node scripts/compare_dicts.js
    node scripts/dev_tool.js scan-ui --update-baseline
-   node scripts/dev_tool.js dump-mcp --update-baseline
+   node scripts/dev_tool.js scan-marketplace --update-baseline
    ```
 
 > [!TIP]
