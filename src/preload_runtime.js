@@ -3,29 +3,141 @@
         window.__agCnRuntimeStart();
         return;
     }
-    // V13.0 模块化表驱动物理隔离引擎 (原生独立 JS 运行时)
-    const USE_TW = __USE_TW_PLACEHOLDER__;
-    const map = new Map(Object.entries(DICT_PLACEHOLDER));
-    const lowerMap = new Map();
+    // V13.1 模块化表驱动物理隔离引擎（支持运行时三语与品牌名免重启热切换）
+    let activeLocale = __INIT_LOCALE_PLACEHOLDER__;
+    let activeBrandTitle = __INIT_BRAND_TITLE_PLACEHOLDER__;
+    let USE_TW = (activeLocale === 'zh-TW');
+    let safeMode = false;
+    const PACK_VERSION = __PACK_VERSION_PLACEHOLDER__;
+    const DICT_SC = DICT_SC_PLACEHOLDER;
+    const DICT_TW_DIFF = DICT_TW_DIFF_PLACEHOLDER;
+
+    const EMPTY_MAP = new Map();
+    const EMPTY_LIST = [];
+    const dictCache = Object.create(null);
+    let map = EMPTY_MAP;
+    let lowerMap = EMPTY_MAP;
+    const EXACT_DYNAMIC_CACHE = new Map();
+    let longEntries = EMPTY_LIST;
     const LOWER_WORDS_EXCLUDE = new Set(['on', 'in', 'to', 'at', 'by', 'for', 'with', 'as', 'system', 'review', 'active', 'browser', 'global', 'including', 'and', 'or', 'file', 'files', 'help', 'app', 'plan', 'search', 'coordinator', 'verify', 'applied', 'chosen', 'failed', 'move', 'never', 'resolve', 'self', 'context usage', 'navigation', 'suggestions', 'recommended', 'days', 'arguments', 'output', 'result', 'response', 'input', 'parameters', 'folder', 'drive', 'steps', 'step', 'automation']);
-    for (const [k, v] of map.entries()) {
-        const lowerK = k.toLowerCase();
-        if (LOWER_WORDS_EXCLUDE.has(lowerK) && k !== lowerK) {
-            continue;
+
+    function getOrBuildLocaleDict(loc) {
+        if (dictCache[loc]) return dictCache[loc];
+        const m = new Map();
+        const lm = new Map();
+        for (const [k, v] of Object.entries(DICT_SC)) {
+            m.set(k, v);
         }
-        lowerMap.set(lowerK, v);
+        if (loc === 'zh-TW') {
+            for (const [k, v] of Object.entries(DICT_TW_DIFF)) {
+                m.set(k, v);
+            }
+        }
+        const brandTranslatedVal = m.has('Antigravity') ? m.get('Antigravity') : null;
+        for (const [k, v] of m.entries()) {
+            const lowerK = k.toLowerCase();
+            if (LOWER_WORDS_EXCLUDE.has(lowerK) && k !== lowerK) {
+                continue;
+            }
+            lm.set(lowerK, v);
+        }
+        const le = Array.from(m.entries())
+            .filter(([k]) => k.length > 15 && k.includes(' '))
+            .sort((a, b) => b[0].length - a[0].length)
+            .map(([k, v]) => [k, v, k.toLowerCase()]);
+        const entry = { map: m, lowerMap: lm, longEntries: le, brandTranslatedVal };
+        dictCache[loc] = entry;
+        return entry;
     }
 
-    const longEntries = Array.from(map.entries())
-        .filter(([k]) => k.length > 15 && k.includes(' '))
-        .sort((a, b) => b[0].length - a[0].length)
-        .map(([k, v]) => [k, v, k.toLowerCase()]);
+    function rebuildDictionaries() {
+        USE_TW = (activeLocale === 'zh-TW');
+        EXACT_DYNAMIC_CACHE.clear();
+        if (safeMode || activeLocale === 'en') {
+            map = EMPTY_MAP;
+            lowerMap = EMPTY_MAP;
+            longEntries = EMPTY_LIST;
+            return;
+        }
+        const cached = getOrBuildLocaleDict(USE_TW ? 'zh-TW' : 'zh-CN');
+        map = cached.map;
+        lowerMap = cached.lowerMap;
+        longEntries = cached.longEntries;
+        if (activeBrandTitle === 'english') {
+            map.delete('Antigravity');
+            lowerMap.delete('antigravity');
+        } else if (activeBrandTitle === 'hidden') {
+            map.set('Antigravity', '');
+            lowerMap.set('antigravity', '');
+        } else if (cached.brandTranslatedVal !== null) {
+            map.set('Antigravity', cached.brandTranslatedVal);
+            lowerMap.set('antigravity', cached.brandTranslatedVal);
+        }
+    }
+    rebuildDictionaries();
+
+    const originalTextValues = new WeakMap();
+    const originalAttrValues = new WeakMap();
+    const createdAuxNodes = new WeakSet();
     const translatedValues = new WeakMap();
     const translatedAttrValues = new WeakMap();
-    const unchangedTextValues = new WeakMap();
-    const longMissCache = new WeakMap();
-    const originalParentTexts = new WeakMap();
+    let unchangedTextValues = new WeakMap();
+    let longMissCache = new WeakMap();
+    let originalParentTexts = new WeakMap();
     const dfsParentTexts = new WeakMap();
+
+    // 仅追踪实际改写过的少量 UI 节点，切换语言时 O(已翻译节点数) 瞬间还原，避免遍历整棵长对话 DOM 树
+    const trackedTextNodes = new Set();
+    const trackedAttrElements = new Set();
+    const trackedCollapsedGaps = new Set();
+    const trackedAuxNodes = new Set();
+
+    function pruneDisconnectedSet(set, limit) {
+        if (set.size <= limit) return;
+        for (const item of set) {
+            if (!item || !item.isConnected) set.delete(item);
+        }
+    }
+
+    function applyTranslatedText(node, newText) {
+        if (!node || node.nodeType !== Node.TEXT_NODE) return;
+        const cur = node.nodeValue;
+        if (!originalTextValues.has(node)) {
+            originalTextValues.set(node, cur);
+        }
+        unchangedTextValues.delete(node);
+        translatedValues.set(node, newText);
+        trackedTextNodes.add(node);
+        if (trackedTextNodes.size > 5000) pruneDisconnectedSet(trackedTextNodes, 5000);
+        if (cur !== newText) {
+            node.nodeValue = newText;
+        }
+    }
+
+    function applyTranslatedAttr(el, attr, newVal) {
+        if (!el || !attr) return;
+        const curVal = el.getAttribute ? el.getAttribute(attr) : null;
+        let origMap = originalAttrValues.get(el);
+        if (!origMap) {
+            origMap = Object.create(null);
+            originalAttrValues.set(el, origMap);
+        }
+        if (!Object.prototype.hasOwnProperty.call(origMap, attr)) {
+            origMap[attr] = curVal;
+        }
+        let attrMap = translatedAttrValues.get(el);
+        if (!attrMap) {
+            attrMap = Object.create(null);
+            translatedAttrValues.set(el, attrMap);
+        }
+        attrMap[attr] = newVal;
+        trackedAttrElements.add(el);
+        if (trackedAttrElements.size > 3000) pruneDisconnectedSet(trackedAttrElements, 3000);
+        el.setAttribute(attr, newVal);
+        if (attr === 'placeholder' && 'placeholder' in el && el.placeholder !== newVal) {
+            el.placeholder = newVal;
+        }
+    }
 
     // 轻量级安全隔离：跳过脚本、样式、代码块(pre/code)
     const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'PRE', 'CODE']);
@@ -605,18 +717,14 @@
         if (tNodes.length === 1) {
             if (norm(tNodes[0].nodeValue) !== norm(el.textContent || '')) return false;
             if (tNodes[0].nodeValue !== newText) {
-                tNodes[0].nodeValue = newText;
-                translatedValues.set(tNodes[0], newText);
+                applyTranslatedText(tNodes[0], newText);
             }
             return true;
         }
         if (elChildrenCount === 0) {
             for (let i = 0; i < tNodes.length; i++) {
                 const targetVal = i === 0 ? newText : '';
-                if (tNodes[i].nodeValue !== targetVal) {
-                    tNodes[i].nodeValue = targetVal;
-                }
-                translatedValues.set(tNodes[i], targetVal);
+                applyTranslatedText(tNodes[i], targetVal);
             }
             return true;
         }
@@ -1142,9 +1250,14 @@
         [/^Send message\s+(Enter|⏎|\u23ce)$/i, (m, key) => (USE_TW ? "傳送訊息 " : "发送消息 ") + key],
         [/^Queue message\s+(Enter|⏎|\u23ce)$/i, (m, key) => (USE_TW ? "排隊傳送訊息 " : "排队发送消息 ") + key],
         [/^Send all\s*\((\d+)\)$/i, (m, num) => USE_TW ? ("全部傳送 (" + num + ")") : ("全部发送 (" + num + ")")],
-        [/^Open (Live transcript|Voice transcript),\s*(.+?)(?:\.\s*Summarizing call)?$/i, (m, kind, dur) => {
+        [/^Open (Live transcript|Voice transcript),\s*(.+?)(?:\.\s*(.+))?$/i, (m, kind, dur, tail) => {
             const kZh = /^Live/i.test(kind) ? (USE_TW ? "即時逐字稿" : "实时转录") : (USE_TW ? "語音逐字稿" : "语音转录");
-            const suffix = /Summarizing call$/i.test(m) ? (USE_TW ? "。正在摘要通話" : "。正在总结通话") : "";
+            let suffix = "";
+            if (tail) {
+                suffix = /^Summarizing call$/i.test(tail.trim())
+                    ? (USE_TW ? "。正在摘要通話" : "。正在总结通话")
+                    : ("。" + tail.trim());
+            }
             return (USE_TW ? "開啟" : "打开") + kZh + "，" + dur + suffix;
         }],
         [/^Select all in$/i, () => USE_TW ? "全選 " : "全选 "],
@@ -1345,11 +1458,80 @@
         [/^The folder\s+[“"](.+?)[”"]\s+does not exist\.\s*Would you like to create it\?$/i, (m, name) => USE_TW ? ("資料夾「" + name + "」不存在，是否要建立？") : ("文件夹“" + name + "”不存在，是否要创建？")],
         [/^[“"](.+?)[”"]\s+isn['’]t a valid folder name\.?$/i, (m, name) => USE_TW ? ("「" + name + "」不是有效的資料夾名稱。") : ("“" + name + "”不是有效的文件夹名称。")],
         [/^A file already exists at\s+(.+?)\.?$/i, (m, p) => USE_TW ? ("在 " + p + " 已存在同名檔案。") : ("在 " + p + " 已存在同名文件。")],
-        [/^(Created automation|Enabled|Deleted|Started|Restarted|Failed to delete|Failed to start)\s+"(.+?)"\.?$/i, (m, verb, name) => {
+        [/^(Created automation|Enabled|Deleted|Started|Restarted|Snoozed|Resolved|Failed to delete|Failed to start|Failed to save)\s+"(.+?)"\.?$/i, (m, verb, name) => {
             const vMap = USE_TW
-                ? { 'created automation': '已建立自動化任務', 'enabled': '已啟用', 'deleted': '已刪除', 'started': '已啟動', 'restarted': '已重新啟動', 'failed to delete': '刪除失敗', 'failed to start': '啟動失敗' }
-                : { 'created automation': '已创建自动化任务', 'enabled': '已启用', 'deleted': '已删除', 'started': '已启动', 'restarted': '已重启', 'failed to delete': '删除失败', 'failed to start': '启动失败' };
+                ? { 'created automation': '已建立自動化任務', 'enabled': '已啟用', 'deleted': '已刪除', 'started': '已啟動', 'restarted': '已重新啟動', 'snoozed': '已延後提醒', 'resolved': '已解決', 'failed to delete': '刪除失敗', 'failed to start': '啟動失敗', 'failed to save': '儲存失敗' }
+                : { 'created automation': '已创建自动化任务', 'enabled': '已启用', 'deleted': '已删除', 'started': '已启动', 'restarted': '已重启', 'snoozed': '已延后提醒', 'resolved': '已解决', 'failed to delete': '删除失败', 'failed to start': '启动失败', 'failed to save': '保存失败' };
             return (vMap[verb.toLowerCase()] || verb) + (USE_TW ? "「" : "“") + name + (USE_TW ? "」。" : "”。");
+        }],
+        [/^Install folder\s+"(.+?)"\s+is already in use$/i, (m, dir) => USE_TW ? ("安裝資料夾「" + dir + "」已被使用") : ("安装文件夹“" + dir + "”已被使用")],
+        [/^Failed to (delete workspace|select workspace):\s*(.+)$/i, (m, act, err) => {
+            const aZh = /delete/i.test(act)
+                ? (USE_TW ? '刪除工作區失敗：' : '删除工作区失败：')
+                : (USE_TW ? '選取工作區失敗：' : '选择工作区失败：');
+            return aZh + err;
+        }],
+        // v2.39.0 新增动态词条（侧边栏团队代理显隐、Git 推送计数、工作区信任、MCP 密钥与权限弹窗、语音/远程状态）
+        [/^(Hide|Show)\s+(.+?)\s+(from|in) sidebar$/i, (m, act, name) => (/^hide$/i.test(act) ? (USE_TW ? "在側邊欄隱藏 " : "在侧边栏隐藏 ") : (USE_TW ? "在側邊欄顯示 " : "在侧边栏显示 ")) + name],
+        [/^Hidden\s+(\d+)\s+team agents?\s+from sidebar$/i, (m, n) => USE_TW ? ("已在側邊欄隱藏 " + n + " 個團隊代理") : ("已在侧边栏隐藏 " + n + " 个团队智能体")],
+        [/^(Hidden|Added)\s+(.+?)\s+(from|to) sidebar$/i, (m, act, name) => (/^hidden$/i.test(act) ? (USE_TW ? "已在側邊欄隱藏 " : "已在侧边栏隐藏 ") : (USE_TW ? "已將 " + name + " 加入側邊欄" : "已将 " + name + " 添加到侧边栏")) + (/^hidden$/i.test(act) ? name : "")],
+        [/^(Push|Pushed)\s+(\d+)\s+commits?\s+to\s+(.+?)(\.)?$/i, (m, act, n, branch, dot) => (/^pushed$/i.test(act) ? (USE_TW ? "已推送 " : "已推送 ") : "推送 ") + n + (USE_TW ? " 筆提交至 " : " 个提交至 ") + branch + (dot ? "。" : "")],
+        [/^Pushed to\s+(.+?)(\.)?$/i, (m, branch, dot) => "已推送至 " + branch + (dot ? "。" : "")],
+        [/^Trust folders in\s+(.+?)\?$/i, (m, name) => USE_TW ? ("信任 " + name + " 中的資料夾嗎？") : ("信任 " + name + " 中的文件夹吗？")],
+        [/^Switch environment\s*\((.+)\)$/i, (m, env) => USE_TW ? ("切換環境 (" + env + ")") : ("切换环境 (" + env + ")")],
+        [/^(Live chat|Voice mode),\s*(.+)$/i, (m, kind, dur) => (/^Live/i.test(kind) ? (USE_TW ? "即時對話，" : "实时对话，") : (USE_TW ? "語音模式，" : "语音模式，")) + dur],
+        [/^Search Google for\s+"(.+)"$/i, (m, q) => USE_TW ? ("在 Google 中搜尋「" + q + "」") : ("在 Google 中搜索“" + q + "”")],
+        [/^Account this MCP server uses:\s*(.+)$/i, (m, acc) => (USE_TW ? "此 MCP 伺服器使用的帳戶：" : "此 MCP 服务器使用的账户：") + acc],
+        [/^Add (network secret|environment variable):\s*(.+)$/i, (m, kind, name) => (/network/i.test(kind) ? (USE_TW ? "新增網路密鑰：" : "添加网络密钥：") : (USE_TW ? "新增環境變數：" : "添加环境变量：")) + name],
+        [/^Authorization code for\s+(.+)$/i, (m, name) => USE_TW ? (name + " 的授權碼") : (name + " 的授权码")],
+        [/^Checkpoint\s*#(\d+)(?:\s*\(Steps\s*(\d+)\s*[–-]\s*(\d+)\))?(\s*\(Intent Only\))?$/i, (m, id, s1, s2, intent) => (USE_TW ? "檢查點 #" : "检查点 #") + id + (s1 ? (USE_TW ? (" (步驟 " + s1 + "–" + s2 + ")") : (" (步骤 " + s1 + "–" + s2 + ")")) : "") + (intent ? (USE_TW ? "（僅意圖）" : "（仅意图）") : "")],
+        [/^Clicked element\s+"(.+)"$/i, (m, el) => (USE_TW ? "已按一下元素「" : "已点击元素“") + el + (USE_TW ? "」" : "”")],
+        [/^Clone from\s+(.+)$/i, (m, surface) => (USE_TW ? "從 " + surface + " 複製" : "从 " + surface + " 克隆")],
+        [/^Connect GitHub:\s*(.+)$/i, (m, msg) => (USE_TW ? "連線 GitHub：" : "连接 GitHub：") + msg],
+        [/^Connect an account for\s+(.+?)\s+so the agent can run automations while you're offline\.?$/i, (m, list) => USE_TW ? ("請為 " + list + " 連結帳戶，以便代理在您離線時執行自動化。") : ("请为 " + list + " 连接账户，以便智能体在您离线时运行自动化。")],
+        [/^Could not send to selected thread:\s*(.+)$/i, (m, err) => (USE_TW ? "無法傳送至所選討論串：" : "无法发送到所选讨论串：") + err],
+        [/^Could not send to\s+(.+?)(?::\s*(.+))?$/i, (m, target, err) => (USE_TW ? "無法傳送至 " : "无法发送至 ") + target + (err ? ("：" + err) : "")],
+        [/^Couldn't load plugin configuration:\s*(.+)$/i, (m, err) => (USE_TW ? "無法載入外掛程式設定：" : "无法加载插件配置：") + err],
+        [/^Hide details for\s+(.+)$/i, (m, name) => USE_TW ? ("隱藏 " + name + " 的詳細資料") : ("隐藏 " + name + " 的详细信息")],
+        [/^Details for\s+(.+)$/i, (m, name) => USE_TW ? (name + " 的詳細資料") : (name + " 的详细信息")],
+        [/^Edit side question title:\s*(.+)$/i, (m, name) => (USE_TW ? "編輯側邊提問標題：" : "编辑侧边提问标题：") + name],
+        [/^Filter skills and rules:\s*(.+)$/i, (m, val) => (USE_TW ? "篩選技能與規則：" : "筛选技能和规则：") + val],
+        [/^Fix with Agent:\s*(.+)$/i, (m, srv) => (USE_TW ? "使用代理修復：" : "使用智能体修复：") + srv],
+        [/^Label for\s+(.+)$/i, (m, name) => USE_TW ? (name + " 的標籤") : (name + " 的标签")],
+        [/^More actions for\s+(.+)$/i, (m, name) => name + " 的更多操作"],
+        [/^More options for\s+(.+)$/i, (m, name) => USE_TW ? (name + " 的更多選項") : (name + " 的更多选项")],
+        [/^New secret for\s+(.+)$/i, (m, name) => USE_TW ? (name + " 的新密鑰") : (name + " 的新密钥")],
+        [/^Open Subagent:\s*(.+)$/i, (m, name) => (USE_TW ? "開啟子代理：" : "打开子代理：") + name],
+        [/^Participants:\s*(.+)$/i, (m, list) => (USE_TW ? "參與者：" : "参与者：") + list],
+        [/^Relaunch\s+(.+?)\s+for\s+(.+)$/i, (m, app, target) => USE_TW ? ("為 " + target + " 重新啟動 " + (/^the app$/i.test(app) ? "應用程式" : app)) : ("为 " + target + " 重新启动 " + (/^the app$/i.test(app) ? "应用" : app))],
+        [/^Retry loading sign-in for\s+(.+)$/i, (m, name) => USE_TW ? ("重試載入 " + name + " 的登入") : ("重试加载 " + name + " 的登录")],
+        [/^Retry loading\s+(.+?)\s+configuration$/i, (m, name) => USE_TW ? ("重試載入 " + name + " 設定") : ("重试加载 " + name + " 配置")],
+        [/^Retrying transcription\s*\(attempt\s*(\d+)\)(\.\.\.|…)?$/i, (m, n, ell) => (USE_TW ? ("正在重試轉錄（第 " + n + " 次嘗試）") : ("正在重试转录（第 " + n + " 次尝试）")) + (ell || '')],
+        [/^Running for\s+(.+)$/i, (m, dur) => (USE_TW ? "已執行 " : "已运行 ") + dur],
+        [/^Secret for a new\s+(.+?)\s+account$/i, (m, p) => USE_TW ? ("新 " + p + " 帳戶的密鑰") : ("新 " + p + " 账户的密钥")],
+        [/^Secret for\s+(.+)$/i, (m, p) => USE_TW ? (p + " 的密鑰") : (p + " 的密钥")],
+        [/^Select model with\s+(.+)$/i, (m, k) => (USE_TW ? "使用 " + k + " 選擇模型" : "使用 " + k + " 选择模型")],
+        [/^Sign in to use\s+(.+?)!$/i, (m, app) => USE_TW ? ("登入以使用 " + app + "！") : ("登录以使用 " + app + "！")],
+        [/^Sign in to\s+(.+)$/i, (m, name) => (USE_TW ? "登入 " : "登录 ") + name],
+        [/^This plugin in\s+(.+?)\s+may have looser code review\.\s*Review its contents before adding the bundle\.?$/i, (m, src) => USE_TW ? (src + " 中的此外掛程式程式碼審查可能較為寬鬆，新增套裝前請先檢視其內容。") : (src + " 中的此插件代码审查可能较为宽松，添加集合前请先检查其内容。")],
+        [/^These plugins in\s+(.+?)\s+may have looser code review\.\s*Review their contents before adding the bundle\.?$/i, (m, src) => USE_TW ? (src + " 中的這些外掛程式程式碼審查可能較為寬鬆，新增套裝前請先檢視其內容。") : (src + " 中的这些插件代码审查可能较为宽松，添加集合前请先检查其内容。")],
+        [/^Unable to search @(.+)$/i, (m, t) => (USE_TW ? "無法搜尋 @" : "无法搜索 @") + t],
+        [/^Workflow app access\s*\((.+)\)$/i, (m, name) => (USE_TW ? "工作流程應用程式存取 (" : "工作流应用访问 (") + name + ")"],
+        [/^Workflow confirmation\s*\((.+)\)$/i, (m, name) => (USE_TW ? "工作流程確認 (" : "工作流确认 (") + name + ")"],
+        [/^All changes since\s+(.+)$/i, (m, ref) => "自 " + (/^the branch point$/i.test(ref) ? (USE_TW ? "分支起點" : "分支起点") : ref) + (USE_TW ? " 以來的所有變更" : " 以来的所有更改")],
+        [/^App view for\s+(.+)$/i, (m, name) => USE_TW ? (name + " 的應用程式檢視") : (name + " 的应用视图")],
+        [/^Permanently delete your\s+(.+?)\s+conversations,\s*projects,\s*scheduled tasks,\s*connected plugins and settings\.\s*Data in the desktop app and your Google account are not affected\.?$/i, (m, s) => USE_TW ? ("永久刪除您的 " + s + " 對話、專案、排程任務、已連結外掛程式與設定。桌面應用程式與您的 Google 帳戶中的資料不受影響。") : ("永久删除您的 " + s + " 会话、项目、定时任务、已连接插件和设置。桌面应用和您的 Google 账户中的数据不受影响。")],
+        [/^Turn\s+(\d+)$/i, (m, n) => USE_TW ? ("第 " + n + " 輪") : ("第 " + n + " 轮")],
+        [/^Turns\s+(\d+)\s*[–-]\s*(\d+)$/i, (m, a, b) => USE_TW ? ("第 " + a + "–" + b + " 輪") : ("第 " + a + "–" + b + " 轮")],
+        [/^Delete side question:\s*(.+)$/i, (m, title) => (USE_TW ? "刪除側邊提問：" : "删除侧边提问：") + title],
+        [/^Keep:\s*(.+)$/i, (m, val) => (USE_TW ? "保留：" : "保留：") + val],
+        [/^Environment:\s*(.+)$/i, (m, env) => (USE_TW ? "環境：" : "环境：") + env],
+        [/^Project:\s*(.+)$/i, (m, name) => (USE_TW ? "專案：" : "项目：") + name],
+        [/^(Adding|Enabling|Add & apply)\s+(.+)$/i, (m, act, name) => {
+            const a = act.toLowerCase();
+            if (a === 'adding') return (USE_TW ? "正在新增 " : "正在添加 ") + name;
+            if (a === 'enabling') return (USE_TW ? "正在啟用 " : "正在启用 ") + name;
+            return (USE_TW ? "新增並套用 " : "添加并应用 ") + name;
         }],
         [/^(Unfold|Fold)\s+lines\s+(\d+)-(\d+)$/i, (m, act, a, b) => (/^unfold$/i.test(act) ? (USE_TW ? "展開第 " : "展开第 ") : (USE_TW ? "摺疊第 " : "折叠第 ")) + a + "-" + b + " 行"],
         [/^Failed to save cloud permission settings:\s*(.+)$/i, (m, err) => (USE_TW ? "儲存雲端權限設定失敗：" : "保存云端权限设置失败：") + err],
@@ -1421,7 +1603,7 @@
         [/^(\d+)\s+posts?\s+since the view was updated$/i, (m, n) => USE_TW ? ("自檢視上次更新以來有 " + n + " 則新訊息") : ("自视图上次更新以来有 " + n + " 条新消息")],
         [/^Narrator read up to #(\d+) of (\d+)$/i, (m, a, b) => USE_TW ? ("解說員已讀至 #" + a + " / " + b) : ("解说员已读至 #" + a + " / " + b)],
         [/^read #(\d+)(?:\s*·\s*updated\s+(.+?)\s+ago)?$/i, (m, seq, dur) => (USE_TW ? "已讀至 #" : "已读至 #") + seq + (dur ? (" · " + formatCompactDuration(dur) + "前更新") : "")],
-        [/^Posted in #([^\s;]+);\s*click to show only #([^\s;]+)$/i, (m, c1, c2) => USE_TW ? ("發佈於 #" + c1 + "；按一下僅顯示 #" + c2) : ("发布于 #" + c1 + "；点击仅显示 #" + c2)],
+        [/^Posted in #([^\s;]+);\s*click to show only #([^\s;]+)$/i, (m, c1, c2) => USE_TW ? ("發布於 #" + c1 + "；按一下僅顯示 #" + c2) : ("发布于 #" + c1 + "；点击仅显示 #" + c2)],
         [/^#([^\s]+)\s+\(archived\)$/i, (m, ch) => "#" + ch + (USE_TW ? "（已封存）" : "（已归档）")],
         [/^#([^\s]+)\s+is archived:\s*this addresses nobody$/i, (m, ch) => "#" + ch + (USE_TW ? " 已封存：不會通知任何成員" : " 已归档：不会通知任何成员")],
         [/^Everyone in #([^\s]+)$/i, (m, ch) => "#" + ch + (USE_TW ? " 中的所有成員" : " 中的所有成员")],
@@ -2218,6 +2400,19 @@
         [/^Import cookies from Chrome\s*\((.+)\)$/i, (m, profile) => USE_TW ? ('從 Chrome 匯入 Cookie (' + profile + ')') : ('从 Chrome 导入 Cookie (' + profile + ')')],
         [/^(\d+)\s+banked resets?\s+available$/i, (m, n) => n + (USE_TW ? ' 次可用儲備重設' : ' 次可用储备重置')],
         [/^Use banked reset\s*\((\d+)\s+left\)$/i, (m, n) => USE_TW ? ('使用儲備重設（剩餘 ' + n + ' 次）') : ('使用储备重置（剩余 ' + n + ' 次）')],
+        [/^Saved Gemini API key ending in\s+(.+)$/i, (m, s) => USE_TW ? ('已儲存結尾為 ' + s + ' 的 Gemini API 金鑰') : ('已保存结尾为 ' + s + ' 的 Gemini API 密钥')],
+        [/^Redeemed (.+?)!\s*(.+?)\s+(?:are|is) back to 100%\.?$/i, (m, label, scope) => (USE_TW ? '已兌換 ' : '已兑换 ') + label + '！' + scope + (USE_TW ? ' 已恢復至 100%。' : ' 已恢复至 100%。')],
+        [/^(.+?)\s*·\s*Expires\s+(.+?)\s+\((\d+)d left\)$/i, (m, prefix, dt, d) => (translateExactOrDynamic(prefix) || prefix) + (USE_TW ? (' · 到期日：' + dt + '（剩餘 ' + d + ' 天）') : (' · 过期时间：' + dt + '（剩余 ' + d + ' 天）'))],
+        [/^·\s*Expires\s+(.+?)\s+\((\d+)d left\)$/i, (m, dt, d) => USE_TW ? (' · 到期日：' + dt + '（剩餘 ' + d + ' 天）') : (' · 过期时间：' + dt + '（剩余 ' + d + ' 天）')],
+        [/^Clearing cookies and site data for\s+(.+?)\s+may sign you out of this site\.$/i, (m, host) => USE_TW ? ('清除 ' + host + ' 的 Cookie 與網站資料可能會使您登出此網站。') : ('清除 ' + host + ' 的 Cookie 和网站数据可能会使您退出此网站。')],
+        [/^Start Best-of-(\d+)$/i, (m, n) => (USE_TW ? '啟動 Best-of-' : '启动 Best-of-') + n],
+        [/^(\d+)\s+selected$/i, (m, n) => USE_TW ? ('已選取 ' + n + ' 項') : ('已选择 ' + n + ' 项')],
+        [/^Commit\s+(\d+)\s+file\s+changes?\s+to$/i, (m, n) => USE_TW ? ('提交 ' + n + ' 個檔案變更至') : ('提交 ' + n + ' 个文件更改到')],
+        [/^No hosts in\s+(.+?)\s+yet\.\s*Type one above\.$/i, (m, f) => USE_TW ? ('在 ' + f + ' 中尚無主機，請在上方輸入。') : ('在 ' + f + ' 中尚无主机，请在上方输入。')],
+        [/^Attackers might be trying to steal your information from\s+(.+?)\s+\(for example,\s*passwords,\s*messages,\s*or credit cards\)\.$/i, (m, host) => USE_TW ? ('攻擊者可能正嘗試從 ' + host + ' 竊取您的資訊（例如密碼、訊息或信用卡）。') : ('攻击者可能正尝试从 ' + host + ' 窃取您的信息（例如密码、消息或信用卡）。')],
+        [/^Web search prioritized results from\s+(.+?)\.\s*The LLM decided that this would yield the best results\.\s*If this is not desired,\s*you can simply tell the agent to search without a domain filter\.$/i, (m, domain) => USE_TW ? ('網頁搜尋已優先顯示來自 ' + domain + ' 的結果。大語言模型判斷這樣能獲得最佳效果；若不需要，只要告訴代理不要套用網域篩選條件即可。') : ('网页搜索已优先展示来自 ' + domain + ' 的结果。大语言模型判断这样能获得最佳效果；如果不希望如此，直接让智能体不使用域名筛选进行搜索即可。')],
+        [/^Successfully imported project:\s*(.+?)\s+from AI Studio$/i, (m, name) => (USE_TW ? '已成功從 AI Studio 匯入專案：' : '已成功从 AI Studio 导入项目：') + name],
+        [/^Finish signing in to\s+(.+?)\s+in your browser\.?$/i, (m, name) => (USE_TW ? '請在瀏覽器中完成登入 ' : '请在浏览器中完成登录 ') + name + '。'],
 
         [/^(Running|Ran|Searching|Searched|Analyzing|Analyzed|Reading|Editing|Edited|Writing|Wrote|Creating|Created|Deleting|Deleted|Viewing|Listing|Listed|Checking|Checked|Calling|Called|Invoking|Invoked|Executing|Executed|Fetching|Fetched|Updating|Updated|Waiting for)\s+(.+)$/, (m, verb, rest) => {
             const restTrim = rest.trim();
@@ -2291,7 +2486,6 @@
         }],
     ];
 
-    const EXACT_DYNAMIC_CACHE = new Map();
     const MAX_EXACT_DYNAMIC_CACHE = 8000;
 
     function exactDynamicCacheSet(key, val) {
@@ -2308,13 +2502,13 @@
         if (!t || !HAS_LATIN_RE.test(t)) return null;
         if (EXACT_DYNAMIC_CACHE.has(t)) return EXACT_DYNAMIC_CACHE.get(t);
         let res = translateUsageText(t);
-        if (!res) res = translateWithShortcut(t);
-        if (!res && map.has(t)) res = map.get(t);
-        if (!res) {
+        if (res === null || res === undefined) res = translateWithShortcut(t);
+        if ((res === null || res === undefined) && map.has(t)) res = map.get(t);
+        if (res === null || res === undefined) {
             const lower = t.toLowerCase();
             if (lowerMap.has(lower)) res = lowerMap.get(lower);
         }
-        if (!res) {
+        if (res === null || res === undefined) {
             for (const [regex, replacer] of DYNAMIC_RULES) {
                 if (regex.test(t)) {
                     res = t.replace(regex, replacer);
@@ -2322,7 +2516,7 @@
                 }
             }
         }
-        const out = res || null;
+        const out = (res !== null && res !== undefined) ? res : null;
         if (out !== null || t.length <= 200) {
             exactDynamicCacheSet(t, out);
         }
@@ -2672,7 +2866,7 @@
             return USE_TW ? '已經開啟？請選取 ' : '已经开启？请选择 ';
         }
         // macOS 权限引导句（电脑操作权限状态栏）：React Fragment 把句子拆成文字节点与 <strong>App</strong>／<strong>+</strong>
-        if (typeof p.getAttribute === 'function' && p.getAttribute('role') === 'status' && /System Settings|系統設定|系统设置/.test(pText)) {
+        if (typeof p.getAttribute === 'function' && p.getAttribute('role') === 'status' && /System Settings|系統設定|系统设置|Already on\? Select|已經開啟？|已经开启？/.test(pText)) {
             const guide = {
                 ". If it isn't in the list, drag it in from the small window next to System Settings.": ['。如果列表中没有，请从“系统设置”旁的小窗口将它拖入。', '。如果清單中沒有，請從「系統設定」旁的小視窗將它拖曳進來。'],
                 ', choose': ['，选择', '，選取'],
@@ -2965,6 +3159,116 @@
         if ((valNorm === 'Trust' || valNorm === 'Untrust') && p.closest?.('[data-testid="folder-trust-btn"], [data-testid="folder-untrust-btn"], [data-testid="workspace-trust-confirm-btn"], [data-testid="workspace-trust-banner-trust-btn"]')) {
             return valNorm === 'Trust' ? '信任' : '取消信任';
         }
+        // v2.38.0 分段 JSX 补全：API 密钥超链接、储备重置计数、弹窗后半句等（先比对 valNorm，避免与词典/前文规则重复）
+        if (valNorm === 'your Google AI Studio key' && (p.closest?.('a[href*="aistudio.google.com/apikey"]') || /Gemini models at API pricing|依 API 定價使用 Gemini 模型|按 API 定价使用 Gemini 模型/i.test(pText))) {
+            return USE_TW ? '您的 Google AI Studio 金鑰' : '您的 Google AI Studio 密钥';
+        }
+        if (valNorm === 'to use Gemini models at API pricing for chats on this computer.') {
+            return USE_TW ? '，即可在這部電腦上的對話中依 API 定價使用 Gemini 模型。' : '，即可在这台电脑的对话中按 API 定价使用 Gemini 模型。';
+        }
+        if (valNorm === 'available' && p.closest?.('[data-testid="banked-resets-count"]')) {
+            return ' 次可用';
+        }
+        if (valNorm === 'links without asking' && p.closest?.('[data-testid="external-link-confirm-always"]')) {
+            return USE_TW ? ' 連結而不另行詢問' : ' 链接且不再询问';
+        }
+        if (valNorm === 'to upload' && /(?:Hold\s|按住)/.test(pText)) {
+            return USE_TW ? ' 以上傳' : ' 以上传';
+        }
+        if (valNorm === 'to add to Agent' && /(?:Hold\s|按住)/.test(pText)) {
+            return USE_TW ? ' 以加入代理' : ' 以添加到智能体';
+        }
+        if (valNorm === ', then reopen this dialog.' && /Remote Control|遠端控制|远程控制/i.test(pText)) {
+            return USE_TW ? '，然後重新開啟此對話方塊。' : '，然后重新打开此对话框。';
+        }
+        if (valNorm === 'or' && /X-Frame-Options|restrict iframe embedding|限制 iframe/i.test(pText)) {
+            return ' 或 ';
+        }
+        if (valNorm === '. If a page fails to load, use the' && /X-Frame-Options|restrict iframe embedding|限制 iframe/i.test(pText)) {
+            return USE_TW ? '。若頁面載入失敗，請使用網址列中的 ' : '。如果页面加载失败，请使用地址栏中的 ';
+        }
+        if (valNorm === 'icon in the URL bar.' && /X-Frame-Options|restrict iframe embedding|限制 iframe/i.test(pText)) {
+            return USE_TW ? ' 圖示。' : ' 图标。';
+        }
+        if (valNorm === '? This will remove it from your MCP configuration.' && p.closest?.('[data-testid="delete-mcp-modal"]')) {
+            return USE_TW ? ' 嗎？這將會把它從您的 MCP 設定中移除。' : ' 吗？这将从您的 MCP 配置中移除它。';
+        }
+        if (valNorm === '? This action cannot be undone.' && p.closest?.('[data-testid="delete-sidecar-modal"]')) {
+            return USE_TW ? ' 嗎？此操作無法復原。' : ' 吗？此操作无法撤销。';
+        }
+        if (valNorm === '?' && /This removes it from your (?:remote personal skills|config directory)|遠端個人技能|远程个人技能|設定目錄|配置目录/i.test(pText)) {
+            return USE_TW ? ' 嗎？' : ' 吗？';
+        }
+        if (valNorm === 'in the top menu.' && /Restore to Snapshot|還原至快照|还原到快照/i.test(pText)) {
+            return USE_TW ? '（位於頂部選單）。' : '（位于顶部菜单）。';
+        }
+        if (valNorm === '.' && /quick pick|快速選擇|快速选择/i.test(pText)) {
+            return '。';
+        }
+        if (valNorm === 'from AI Studio' && /Successfully imported project|已成功匯入專案|已成功导入项目/i.test(pText)) {
+            return USE_TW ? '（來自 AI Studio）' : '（来自 AI Studio）';
+        }
+        if (valNorm === '. To use another account, add it in the' && /Signed in as|当前登录身份|目前登入身分|目前已登入|当前已登录/i.test(pText)) {
+            return USE_TW ? '。若要使用其他帳戶，請在 ' : '。如需使用其他账户，请在 ';
+        }
+        if (valNorm.startsWith('Signed in as ') && /and make it the default|設為預設|设为默认/i.test(pText)) {
+            const signedInMatch = valNorm.match(/^Signed in as\s+(.+?)\.\s*To use another account,\s*add it in the$/i);
+            if (signedInMatch) {
+                return (USE_TW ? '目前已登入 ' : '当前已登录 ') + signedInMatch[1] + (USE_TW ? '。若要使用其他帳戶，請在 ' : '。如需使用其他账户，请在 ');
+            }
+        }
+        if (valNorm === 'and make it the default.' && /Signed in as|当前登录身份|目前登入身分|目前已登入|当前已登录/i.test(pText)) {
+            return USE_TW ? ' 中新增該帳戶並將其設為預設。' : ' 中添加该账户并将其设为默认。';
+        }
+        if (valNorm === 'within it.' && /This will permanently delete|這將永久刪除|这将永久删除/i.test(pText)) {
+            return '。';
+        }
+        if (valNorm === 'in your browser.' && (p.closest?.('[data-testid="mcp-server-browser-sign-in"]') || (p.getAttribute?.('role') === 'status' && /^(?:Finish signing in to|请在浏览器中完成登录|請在瀏覽器中完成登入)/i.test(pText.trim())))) {
+            return '。';
+        }
+        // v2.39.0 分段 JSX 与上下文限定词（AI 额度 Models Tab 链接、侧边栏延后/菜单/按钮状态等）
+        if (valNorm === 'Keep track of your current AI Credits in the') {
+            return USE_TW ? '您可以在此檢視目前的 AI 點數：' : '您可以在此查看当前的 AI 额度：';
+        }
+        if (valNorm === '.' && /Keep track of your current AI Credits|Models Tab|模型选项卡|模型分頁/i.test(pText)) {
+            return '。';
+        }
+        if (valNorm === 'Authentication' && (p.tagName === 'LEGEND' || p.closest?.('[role="dialog"], form'))) {
+            return USE_TW ? '身分驗證' : '身份验证';
+        }
+        if (valNorm === 'Dictation' && (p.tagName === 'H1' || p.tagName === 'H2' || p.tagName === 'H3' || p.closest?.('#dictation, [data-testid="settings-search-results"]'))) {
+            return USE_TW ? '語音聽寫' : '语音听写';
+        }
+        if (valNorm === 'Confirmation' && p.closest?.('[data-testid="computer-confirmation-card"]')) {
+            return USE_TW ? '確認' : '确认';
+        }
+        if (valNorm === 'Relaunch' && (p.tagName === 'BUTTON' || p.closest?.('button'))) {
+            return USE_TW ? '重新啟動' : '重新启动';
+        }
+        if (valNorm === 'Snoozed' && p.closest?.('nav, aside, [data-testid^="inbox-"], [role="region"], button, [role="menuitem"]')) {
+            return USE_TW ? '已延後' : '已延后';
+        }
+        if (valNorm === 'Tomorrow' && p.closest?.('[role="menuitem"], [role="option"], [data-testid*="snooze"], [data-testid^="conversation-row-"]')) {
+            return '明天';
+        }
+        if (valNorm === 'Unverified' && p.classList?.contains('text-warning')) {
+            return USE_TW ? '未驗證' : '未验证';
+        }
+        if (valNorm === 'Granted' && p.classList?.contains('sr-only') && p.closest?.('[data-testid^="computer-permissions-"]')) {
+            return USE_TW ? '已授權' : '已授权';
+        }
+        if (valNorm === 'Mentioned' && p.previousElementSibling?.textContent?.trim() === '@') {
+            return '提及我的';
+        }
+        if (valNorm === 'Collapse' && (p.tagName === 'BUTTON' || p.closest?.('button'))) {
+            return USE_TW ? '收合' : '收起';
+        }
+        if (valNorm === 'Member' && p.classList?.contains('text-muted-foreground') && p.closest?.('[data-testid^="new-team-agent-"]')) {
+            return USE_TW ? '成員' : '成员';
+        }
+        if ((valNorm === 'Private' || valNorm === 'Shared') && (p.closest?.('button, [role="menuitem"], [role="switch"]') || /Everyone in this project sees this|Only you see this/i.test(p.parentElement ? getParentText(p.parentElement) : ''))) {
+            return valNorm === 'Private' ? (USE_TW ? '私人' : '私密') : (USE_TW ? '共用' : '共享');
+        }
         return null;
     }
 
@@ -3190,6 +3494,7 @@
     }
 
     function translateElementAttributes(node, skipIsolationCheck = false, onlyAttrs = null) {
+        if (safeMode || activeLocale === 'en') return;
         if (!node || node.nodeType !== Node.ELEMENT_NODE || typeof node.getAttribute !== 'function') return;
         const tag = node.tagName.toUpperCase();
         if (SKIP_TAGS.has(tag)) return;
@@ -3246,6 +3551,10 @@
                 if (!newAttr) {
                     if (isFilePathOrUri(t)) continue;
                     newAttr = translateExactOrDynamic(t);
+                    if (!newAttr && attr === 'placeholder') {
+                        const egMatch = t.match(/^e\.g\.,?\s+(.+)$/i);
+                        if (egMatch) newAttr = '例如：' + egMatch[1];
+                    }
                     if (!newAttr) {
                         const showMatch = t.match(/^Show\s+(.+)$/i);
                         if (showMatch) {
@@ -3265,16 +3574,7 @@
                 }
                 newAttr = keepSourceEllipsis(v, newAttr);
                 if (newAttr && newAttr !== v) {
-                    let attrMap = translatedAttrValues.get(node);
-                    if (!attrMap) {
-                        attrMap = Object.create(null);
-                        translatedAttrValues.set(node, attrMap);
-                    }
-                    attrMap[attr] = newAttr;
-                    node.setAttribute(attr, newAttr);
-                    if (attr === 'placeholder' && 'placeholder' in node && node.placeholder !== newAttr) {
-                        node.placeholder = newAttr;
-                    }
+                    applyTranslatedAttr(node, attr, newAttr);
                 }
             }
         }
@@ -3373,12 +3673,14 @@
         if (cjkGapShouldCollapse(gap)) {
             if (gap.nodeValue) {
                 collapsedGaps.set(gap, gap.nodeValue);
+                trackedCollapsedGaps.add(gap);
                 translatedValues.set(gap, '');
                 gap.nodeValue = '';
             }
         } else if (!gap.nodeValue && collapsedGaps.has(gap)) {
             const original = collapsedGaps.get(gap);
             collapsedGaps.delete(gap);
+            trackedCollapsedGaps.delete(gap);
             translatedValues.delete(gap);
             gap.nodeValue = original;
         }
@@ -3447,8 +3749,7 @@
         if (!base || translatedValues.get(node) !== node.nodeValue || isCodeOrEditor(node)) return;
         const out = adaptEdgeSpaces(node, base);
         if (out !== node.nodeValue) {
-            translatedValues.set(node, out);
-            node.nodeValue = out;
+            applyTranslatedText(node, out);
         }
     }
 
@@ -3539,7 +3840,7 @@
 
     function translateNode(node, ancestorChecked = false) {
         try {
-            if (!node) return;
+            if (!node || safeMode || activeLocale === 'en') return;
             if (isSubframeWindow() && !isBuiltInSidecarDocument()) return;
 
             if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
@@ -3577,18 +3878,15 @@
                         for (const tc of textChildren) {
                             const v = tc.nodeValue;
                             if (v === 'Show ' || norm(v) === 'Show') {
-                                tc.nodeValue = USE_TW ? '顯示另外 ' : '显示另外 ';
-                                translatedValues.set(tc, tc.nodeValue);
+                                applyTranslatedText(tc, USE_TW ? '顯示另外 ' : '显示另外 ');
                             } else if (/^more(\.\.\.|…)?$/i.test(v.trim())) {
-                                tc.nodeValue = (USE_TW ? ' 個' : ' 个') + (v.trim().match(/^more(\.\.\.|…)?$/i)[1] || '');
-                                translatedValues.set(tc, tc.nodeValue);
+                                applyTranslatedText(tc, (USE_TW ? ' 個' : ' 个') + (v.trim().match(/^more(\.\.\.|…)?$/i)[1] || ''));
                             }
                         }
                     } else if (textChildren.length === 1 && node.childNodes.length === 1) {
                         const m = elText.match(/^Show\s+(\d+)\s+more(\.\.\.|…)?$/i);
                         if (m) {
-                            textChildren[0].nodeValue = (USE_TW ? ('顯示另外 ' + m[1] + ' 個') : ('显示另外 ' + m[1] + ' 个')) + (m[2] || '');
-                            translatedValues.set(textChildren[0], textChildren[0].nodeValue);
+                            applyTranslatedText(textChildren[0], (USE_TW ? ('顯示另外 ' + m[1] + ' 個') : ('显示另外 ' + m[1] + ' 个')) + (m[2] || ''));
                         }
                     }
                 }
@@ -3599,8 +3897,7 @@
                     for (const tc of textChildren) {
                         const v = tc.nodeValue;
                         if (v === 'Use ' || norm(v) === 'Use') {
-                            tc.nodeValue = '使用 ';
-                            translatedValues.set(tc, tc.nodeValue);
+                            applyTranslatedText(tc, '使用 ');
                         }
                     }
                 }
@@ -3634,9 +3931,10 @@
                 if (elText && /^Get Anything Done with\s+(.+)$/i.test(elText)) {
                     const textChildren = Array.from(node.childNodes).filter(c => c.nodeType === Node.TEXT_NODE);
                     if (textChildren.length >= 2 && norm(textChildren[0].nodeValue) === 'Get Anything Done with') {
-                        textChildren[0].nodeValue = USE_TW ? '使用 ' : '用 ';
-                        translatedValues.set(textChildren[0], textChildren[0].nodeValue);
+                        applyTranslatedText(textChildren[0], USE_TW ? '使用 ' : '用 ');
                         const suffixNode = document.createTextNode(' 搞定一切');
+                        createdAuxNodes.add(suffixNode);
+                        trackedAuxNodes.add(suffixNode);
                         translatedValues.set(suffixNode, suffixNode.nodeValue);
                         node.appendChild(suffixNode);
                     }
@@ -3648,11 +3946,9 @@
                     for (const tc of textChildren) {
                         const n = norm(tc.nodeValue);
                         if (n === 'Available for') {
-                            tc.nodeValue = USE_TW ? '適用於 ' : '适用于 ';
-                            translatedValues.set(tc, tc.nodeValue);
+                            applyTranslatedText(tc, USE_TW ? '適用於 ' : '适用于 ');
                         } else if (n === 'project') {
-                            tc.nodeValue = USE_TW ? ' 專案' : ' 项目';
-                            translatedValues.set(tc, tc.nodeValue);
+                            applyTranslatedText(tc, USE_TW ? ' 專案' : ' 项目');
                         }
                     }
                 }
@@ -3664,11 +3960,9 @@
                         if (c.nodeType === Node.TEXT_NODE) {
                             const n = norm(c.nodeValue);
                             if (/^(?:Stream and control|流式传输与控制|串流傳輸與控制)$/i.test(n)) {
-                                c.nodeValue = USE_TW ? '直接在側邊面板中串流傳輸與控制 ' : '直接在侧边面板中流式传输与控制 ';
-                                translatedValues.set(c, c.nodeValue);
+                                applyTranslatedText(c, USE_TW ? '直接在側邊面板中串流傳輸與控制 ' : '直接在侧边面板中流式传输与控制 ');
                             } else if (/^directly in the side pane\.?$/i.test(n)) {
-                                c.nodeValue = '。';
-                                translatedValues.set(c, c.nodeValue);
+                                applyTranslatedText(c, '。');
                             } else if (n) {
                                 recordProtectedPluginName(node, n);
                                 if (modal) recordProtectedPluginName(modal, n);
@@ -3731,6 +4025,7 @@
                 const cachedValue = translatedValues.get(node);
                 if (cachedValue !== undefined && cachedValue !== originalVal) {
                     translatedValues.delete(node);
+                    originalTextValues.delete(node);
                     edgeSpacedBase.delete(node);
                 }
                 // 收合过的空白被 React 改成别的内容（换了分隔字或清空后再写入），不再当作可还原的空白
@@ -3753,8 +4048,7 @@
                 if (cachedValue !== originalVal) {
                     const permChoiceTrans = translatePermissionChoice(originalVal);
                     if (permChoiceTrans && permChoiceTrans !== originalVal) {
-                        translatedValues.set(node, permChoiceTrans);
-                        node.nodeValue = permChoiceTrans;
+                        applyTranslatedText(node, permChoiceTrans);
                         return;
                     }
                 }
@@ -3767,14 +4061,12 @@
                     (node.parentElement.getAttribute && node.parentElement.getAttribute('value')?.startsWith('fastpick-show-more:'))
                 )) {
                     if (originalVal === 'Show ' || norm(originalVal) === 'Show') {
-                        node.nodeValue = USE_TW ? '顯示另外 ' : '显示另外 ';
-                        translatedValues.set(node, node.nodeValue);
+                        applyTranslatedText(node, USE_TW ? '顯示另外 ' : '显示另外 ');
                         return;
                     }
                     const moreTail = originalVal.trim().match(/^more(\.\.\.|…)?$/i);
                     if (moreTail) {
-                        node.nodeValue = (USE_TW ? ' 個' : ' 个') + (moreTail[1] || '');
-                        translatedValues.set(node, node.nodeValue);
+                        applyTranslatedText(node, (USE_TW ? ' 個' : ' 个') + (moreTail[1] || ''));
                         return;
                     }
                 }
@@ -3793,24 +4085,21 @@
                 if (isSlashCommandNameNode(node, valNorm) || isSidebarPluginNameNode(node, valNorm)) return;
                 if ((valNorm === 'New' || (cachedValue === originalVal && valNorm === map.get('New'))) && isModelMenuText(node)) {
                     if (originalVal !== '新') {
-                        translatedValues.set(node, '新');
-                        node.nodeValue = '新';
+                        applyTranslatedText(node, '新');
                     }
                     return;
                 }
                 if (valNorm === 'Unavailable' && isModelMenuText(node)) {
                     const unavailLabel = USE_TW ? '無法使用' : '不可用';
                     if (originalVal !== unavailLabel) {
-                        translatedValues.set(node, unavailLabel);
-                        node.nodeValue = unavailLabel;
+                        applyTranslatedText(node, unavailLabel);
                     }
                     return;
                 }
                 if ((valNorm === 'New' || (cachedValue === originalVal && valNorm === map.get('New'))) && node.parentElement?.getAttribute?.('data-testid') === 'swarm-unread-divider') {
                     const unreadLabel = USE_TW ? '新訊息' : '新消息';
                     if (originalVal !== unreadLabel) {
-                        translatedValues.set(node, unreadLabel);
-                        node.nodeValue = unreadLabel;
+                        applyTranslatedText(node, unreadLabel);
                     }
                     return;
                 }
@@ -3825,8 +4114,7 @@
                 // 输入框底部权限预设胶囊按钮为 shrink-0 + whitespace-nowrap，双语括号译名会挤压同行的模型选择按钮，改用短标签
                 if (Object.prototype.hasOwnProperty.call(PERMISSION_PILL_LABELS, valNorm) && node.parentElement?.closest?.('[data-testid="permissions-selector-trigger"]')) {
                     const pillLabel = PERMISSION_PILL_LABELS[valNorm][USE_TW ? 1 : 0];
-                    translatedValues.set(node, pillLabel);
-                    node.nodeValue = pillLabel;
+                    applyTranslatedText(node, pillLabel);
                     return;
                 }
 
@@ -3857,6 +4145,15 @@
                     } else if (p.getAttribute?.('data-testid') === 'chat-mention-section-header') {
                         if (valNorm === 'People') scopedFilesChangedHit = USE_TW ? '人員' : '人员';
                         else if (valNorm === 'Agents') scopedFilesChangedHit = USE_TW ? '代理' : '智能体';
+                    } else if (p.tagName === 'SPAN' && (valNorm === 'Commit' || valNorm === 'file' || valNorm === 'change' || valNorm === 'changes' || valNorm === 'to')) {
+                        if (/^(?:Commit|提交)\s*\d+\s*(?:file|個檔案|个文件)\s*(?:changes?|變更|更改)\s*(?:to|至|到)$/i.test(pText.trim())) {
+                            if (valNorm === 'Commit') scopedFilesChangedHit = '提交 ';
+                            else if (valNorm === 'file') scopedFilesChangedHit = USE_TW ? ' 個檔案' : ' 个文件';
+                            else if (valNorm === 'change' || valNorm === 'changes') scopedFilesChangedHit = USE_TW ? '變更' : '更改';
+                            else scopedFilesChangedHit = USE_TW ? '至' : '到';
+                        }
+                    } else if (valNorm === 'Finish signing in to' && (p.closest?.('[data-testid="mcp-server-browser-sign-in"]') || (p.getAttribute?.('role') === 'status' && /in your browser\.?$/i.test(pText.trim())))) {
+                        scopedFilesChangedHit = USE_TW ? '請在瀏覽器中完成登入 ' : '请在浏览器中完成登录 ';
                     }
                 }
                 const commonTrans = scopedSwarmHit !== null
@@ -3918,9 +4215,7 @@
                         const snap = getParentText(p);
                         if (snap) originalParentTexts.set(p, snap);
                     }
-                    unchangedTextValues.delete(node);
-                    translatedValues.set(node, newVal);
-                    node.nodeValue = newVal;
+                    applyTranslatedText(node, newVal);
                 } else {
                     unchangedTextValues.set(node, originalVal);
                 }
@@ -3953,6 +4248,12 @@
 
     function flushPendingTranslations() {
         flushScheduled = false;
+        if (safeMode || activeLocale === 'en') {
+            pendingAttrNodes.clear();
+            pendingNodes.clear();
+            pendingMenuRefreshTargets.clear();
+            return;
+        }
         const attrEntries = Array.from(pendingAttrNodes.entries());
         const rawNodes = Array.from(pendingNodes);
         const menuTargets = Array.from(pendingMenuRefreshTargets);
@@ -4000,8 +4301,23 @@
         }
     }
 
+    const isInsideSettingsCard = (n) => {
+        if (!n) return false;
+        const el = n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement;
+        if (!el) return false;
+        if (el.id === 'ag-cn-settings-card') return true;
+        return typeof el.closest === 'function' && Boolean(el.closest('#ag-cn-settings-card'));
+    };
+
     const observer = typeof MutationObserver === 'function' ? new MutationObserver(mutations => {
+        if (safeMode) return;
+        let sawStructuralMutation = false;
         for (const m of mutations) {
+            if (isInsideSettingsCard(m.target)) continue;
+            if (m.type === 'childList') {
+                sawStructuralMutation = true;
+            }
+            if (activeLocale === 'en') continue;
             if (m.type === 'childList') {
                 if (m.removedNodes && m.removedNodes.length > 0) {
                     originalParentTexts.delete(m.target);
@@ -4011,6 +4327,9 @@
                 for (const n of m.addedNodes) pendingNodes.add(n);
             } else if (m.type === 'characterData') {
                 if (m.target.nodeValue !== translatedValues.get(m.target)) {
+                    originalTextValues.delete(m.target);
+                    translatedValues.delete(m.target);
+                    edgeSpacedBase.delete(m.target);
                     unchangedTextValues.delete(m.target);
                     if (m.target.parentElement) {
                         originalParentTexts.delete(m.target.parentElement);
@@ -4025,6 +4344,13 @@
                     const lastAttrs = translatedAttrValues.get(m.target);
                     const curVal = m.target.getAttribute ? m.target.getAttribute(m.attributeName) : null;
                     if (!lastAttrs || lastAttrs[m.attributeName] !== curVal) {
+                        const origAttrs = originalAttrValues.get(m.target);
+                        if (origAttrs && Object.prototype.hasOwnProperty.call(origAttrs, m.attributeName)) {
+                            delete origAttrs[m.attributeName];
+                        }
+                        if (lastAttrs && Object.prototype.hasOwnProperty.call(lastAttrs, m.attributeName)) {
+                            delete lastAttrs[m.attributeName];
+                        }
                         let attrSet = pendingAttrNodes.get(m.target);
                         if (!attrSet) {
                             attrSet = new Set();
@@ -4041,6 +4367,12 @@
                 }
             }
         }
+        if (sawStructuralMutation && ipcRenderer && !isSubframeWindow() && typeof scheduleAppearanceCardProbe === 'function') {
+            scheduleAppearanceCardProbe();
+        }
+        if (activeLocale === 'en') {
+            return;
+        }
         if (pendingNodes.size > 0 || pendingAttrNodes.size > 0 || pendingMenuRefreshTargets.size > 0) {
             scheduleMutationFlush();
         }
@@ -4055,15 +4387,177 @@
         observedRoots.add(root);
     }
 
+    function restoreAllTracked() {
+        for (const aux of trackedAuxNodes) {
+            createdAuxNodes.delete(aux);
+            if (aux && aux.parentNode) {
+                try { aux.parentNode.removeChild(aux); } catch (e) {}
+            }
+        }
+        trackedAuxNodes.clear();
+
+        for (const gap of trackedCollapsedGaps) {
+            if (gap && collapsedGaps.has(gap)) {
+                const origGap = collapsedGaps.get(gap);
+                if (gap.nodeValue === '') gap.nodeValue = origGap;
+                collapsedGaps.delete(gap);
+                translatedValues.delete(gap);
+            }
+        }
+        trackedCollapsedGaps.clear();
+
+        for (const node of trackedTextNodes) {
+            if (!node) continue;
+            if (originalTextValues.has(node)) {
+                const origText = originalTextValues.get(node);
+                if (translatedValues.get(node) === node.nodeValue) {
+                    node.nodeValue = origText;
+                }
+                originalTextValues.delete(node);
+                translatedValues.delete(node);
+                edgeSpacedBase.delete(node);
+            }
+        }
+        trackedTextNodes.clear();
+
+        for (const el of trackedAttrElements) {
+            if (!el) continue;
+            const origAttrs = originalAttrValues.get(el);
+            const lastAttrs = translatedAttrValues.get(el);
+            if (origAttrs) {
+                for (const attr of Object.keys(origAttrs)) {
+                    const origVal = origAttrs[attr];
+                    if (lastAttrs && el.getAttribute && el.getAttribute(attr) === lastAttrs[attr]) {
+                        if (origVal === null || origVal === undefined) {
+                            el.removeAttribute(attr);
+                        } else {
+                            el.setAttribute(attr, origVal);
+                            if (attr === 'placeholder' && 'placeholder' in el) {
+                                el.placeholder = origVal;
+                            }
+                        }
+                    }
+                }
+                originalAttrValues.delete(el);
+                translatedAttrValues.delete(el);
+            }
+        }
+        trackedAttrElements.clear();
+
+        // O(1) 清空未命中缓存与父文本快照，无需遍历整棵长对话 DOM 树
+        unchangedTextValues = new WeakMap();
+        longMissCache = new WeakMap();
+        originalParentTexts = new WeakMap();
+    }
+
+    const onPrefsChangedHooks = [];
+
+    function applyRuntimePrefs(nextPrefs) {
+        if (!nextPrefs || typeof nextPrefs !== 'object') return;
+        let changed = false;
+        if (nextPrefs.locale === 'zh-CN' || nextPrefs.locale === 'zh-TW' || nextPrefs.locale === 'en') {
+            if (activeLocale !== nextPrefs.locale) {
+                activeLocale = nextPrefs.locale;
+                changed = true;
+            }
+        }
+        if (nextPrefs.brandTitle === 'english' || nextPrefs.brandTitle === 'hidden' || nextPrefs.brandTitle === 'translated') {
+            if (activeBrandTitle !== nextPrefs.brandTitle) {
+                activeBrandTitle = nextPrefs.brandTitle;
+                changed = true;
+            }
+        }
+        if (typeof nextPrefs.safeMode === 'boolean' && safeMode !== nextPrefs.safeMode) {
+            safeMode = nextPrefs.safeMode;
+            changed = true;
+        }
+        if (!changed) return;
+
+        try { restoreAllTracked(); } catch (e) {}
+        pendingNodes.clear();
+        pendingAttrNodes.clear();
+        pendingMenuRefreshTargets.clear();
+        rebuildDictionaries();
+        const rootTarget = typeof document !== 'undefined' ? (document.body || document.documentElement) : null;
+        if (rootTarget && !safeMode && activeLocale !== 'en') {
+            try {
+                observeRoot(rootTarget);
+                if (!isSubframeWindow() || isBuiltInSidecarDocument()) {
+                    if (isSubframeWindow()) subframeActivated = true;
+                    translateNode(rootTarget);
+                }
+            } catch (e) {}
+        }
+        if (observer && typeof observer.takeRecords === 'function') {
+            try { observer.takeRecords(); } catch (e) {}
+        }
+        for (const hook of onPrefsChangedHooks) {
+            try { hook(); } catch (e) {}
+        }
+    }
+
+    let ipcRenderer = null;
+    try {
+        if (typeof require === 'function') {
+            const electronMod = require('electron');
+            if (electronMod && electronMod.ipcRenderer && typeof electronMod.ipcRenderer.invoke === 'function') {
+                ipcRenderer = electronMod.ipcRenderer;
+            }
+        }
+    } catch (e) {}
+
+    let healthProbeScheduled = false;
+    function scheduleHealthProbe() {
+        if (healthProbeScheduled || !ipcRenderer || safeMode) return;
+        healthProbeScheduled = true;
+        setTimeout(() => {
+            if (safeMode || typeof document === 'undefined' || !document.body) return;
+            try {
+                const p = ipcRenderer.invoke('ag-cn:mark-healthy');
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            } catch (e) {}
+        }, 1500);
+    }
+
+    if (ipcRenderer) {
+        // 严禁向 window 暴露 IPC 桥接对象；主窗口仅在 preload 闭包内监听主进程广播
+        if (typeof ipcRenderer.on === 'function') {
+            ipcRenderer.on('ag-cn:prefs-changed', (_event, nextPrefs) => {
+                applyRuntimePrefs(nextPrefs);
+            });
+        }
+        try {
+            const p = ipcRenderer.invoke('ag-cn:get-state');
+            if (p && typeof p.then === 'function') {
+                p.then((state) => {
+                    if (state && typeof state === 'object') {
+                        applyRuntimePrefs({
+                            locale: state.locale,
+                            brandTitle: state.brandTitle,
+                            safeMode: Boolean(state.safeMode)
+                        });
+                    }
+                }).catch(() => {});
+            }
+        } catch (e) {}
+    } else if (typeof window !== 'undefined') {
+        // 非 preload 环境（如 Sidecar iframe）挂载只读切换入口，供主进程 frame.executeJavaScript 广播调用
+        window.__agCnApplyPrefs = applyRuntimePrefs;
+    }
+
     const startEngine = () => {
-        if (typeof document === 'undefined') return;
+        if (typeof document === 'undefined' || safeMode) return;
         const target = document.body || document.documentElement;
         if (target) {
             try {
                 observeRoot(target);
-                if (!isSubframeWindow() || isBuiltInSidecarDocument()) {
+                if (activeLocale !== 'en' && (!isSubframeWindow() || isBuiltInSidecarDocument())) {
                     if (isSubframeWindow()) subframeActivated = true;
                     translateNode(target);
+                }
+                scheduleHealthProbe();
+                if (typeof scheduleAppearanceCardProbe === 'function') {
+                    scheduleAppearanceCardProbe();
                 }
             } catch (e) {}
         }
@@ -4071,6 +4565,698 @@
     if (typeof window !== 'undefined') {
         window.__agCnRuntimeStart = startEngine;
     }
+
+    // ==========================================
+    // Phase 5: Settings -> Appearance 控制卡片 UI（仅主窗口 preload 且非安全模式激活）
+    // ==========================================
+    const APPEARANCE_CARD_ID = 'ag-cn-settings-card';
+    const NOTIFY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+    let cardState = null;
+    let cardStatusText = '';
+    let cardStatusIsError = false;
+    let cardTerminalHint = '';
+    let cardBusy = false;
+    let cardProbeTimer = null;
+    let lastSilentNotifyAt = 0;
+
+    const CARD_COPY = {
+        'zh-CN': {
+            sectionTitle: '汉化与语言 (Antigravity CN)',
+            langLabel: '界面语言',
+            langDesc: '实时切换界面、菜单、托盘与伴生面板语言（免重启）。',
+            policyLabel: '汉化包更新策略',
+            policyDesc: '默认仅手动检查，保持零后台联网；需要时可按需检查或随客户端联动更新。',
+            policyManual: '仅手动检查（推荐·稳健）',
+            policyNotify: '仅提示新版本',
+            policyAuto: '随客户端自动更新',
+            channelLabel: '更新通道',
+            channelDesc: '默认自动检测；选 GitHub 加速镜像可不经过本机代理，节省机场流量。',
+            channelAuto: '自动检测（默认）',
+            channelMirror: 'GitHub 加速镜像（不走本机代理）',
+            channelProxy: '自定义代理（SOCKS5 / HTTP）',
+            channelDirect: '仅直连 GitHub',
+            mirrorPlaceholder: 'https://ghfast.top/',
+            proxyPlaceholder: 'socks5://127.0.0.1:18080 或 http://127.0.0.1:7890',
+            btnSave: '保存',
+            btnChange: '更改',
+            channelSaved: '更新通道已保存',
+            repoUpdated: '汉化包目录已更新',
+            versionLabel: '汉化包版本与更新',
+            runningPrefix: '当前运行 v',
+            stagedPrefix: '已就绪待重启 v',
+            btnCheck: '检查更新',
+            btnDownload: '下载并更新',
+            btnApplyRestart: '重启并应用',
+            btnTerminalHint: '查看终端安装指引',
+            btnRollback: '回滚上一版',
+            btnOpen: '打开',
+            repoDirLabel: '汉化包目录：',
+            installDirLabel: '客户端目录：',
+            transportLabel: '更新通道：',
+            protectHint: '更新自动跳过 proxy_config 与个人偏好',
+            checking: '正在检查更新…',
+            downloading: '正在下载并校验更新包…',
+            rollingBack: '正在回滚至上一版本…',
+            applying: '正在退出并应用新版汉化…',
+            upToDate: '当前已是最新版本',
+            localReadyPrefix: '本地汉化包已是最新 (v',
+            localReadySuffix: ')，点击「重启并应用」生效',
+            newFound: '发现新版本 v',
+            stagedOk: '新版已下载就绪，重启后生效',
+            rollbackOk: '已回滚至上一版本 v',
+            terminalPrefix: '请在终端运行：'
+        },
+        'zh-TW': {
+            sectionTitle: '漢化與語言 (Antigravity CN)',
+            langLabel: '介面語言',
+            langDesc: '即時切換介面、選單、系統匣與伴生面板語言（免重啟）。',
+            policyLabel: '漢化包更新原則',
+            policyDesc: '預設僅手動檢查，保持零背景連線；需要時可手動檢查或隨用戶端自動更新。',
+            policyManual: '僅手動檢查（推薦·穩健）',
+            policyNotify: '僅提示新版本',
+            policyAuto: '隨用戶端自動更新',
+            channelLabel: '更新通道',
+            channelDesc: '預設自動偵測；選 GitHub 加速鏡像可不經過本機代理，節省代理流量。',
+            channelAuto: '自動偵測（預設）',
+            channelMirror: 'GitHub 加速鏡像（不走本機代理）',
+            channelProxy: '自訂代理（SOCKS5 / HTTP）',
+            channelDirect: '僅直連 GitHub',
+            mirrorPlaceholder: 'https://ghfast.top/',
+            proxyPlaceholder: 'socks5://127.0.0.1:18080 或 http://127.0.0.1:7890',
+            btnSave: '儲存',
+            btnChange: '變更',
+            channelSaved: '更新通道已儲存',
+            repoUpdated: '漢化包目錄已更新',
+            versionLabel: '漢化包版本與更新',
+            runningPrefix: '目前執行 v',
+            stagedPrefix: '已就緒待重啟 v',
+            btnCheck: '檢查更新',
+            btnDownload: '下載並更新',
+            btnApplyRestart: '重新啟動並套用',
+            btnTerminalHint: '檢視終端機安裝指引',
+            btnRollback: '復原上一版',
+            btnOpen: '開啟',
+            repoDirLabel: '漢化包目錄：',
+            installDirLabel: '用戶端目錄：',
+            transportLabel: '更新通道：',
+            protectHint: '更新自動跳過 proxy_config 與個人偏好設定',
+            checking: '正在檢查更新…',
+            downloading: '正在下載並驗證更新包…',
+            rollingBack: '正在復原至上一版本…',
+            applying: '正在結束並套用新版漢化…',
+            upToDate: '目前已是最新版本',
+            localReadyPrefix: '本機漢化包已是最新 (v',
+            localReadySuffix: ')，按一下「重新啟動並套用」生效',
+            newFound: '發現新版本 v',
+            stagedOk: '新版已下載就緒，重新啟動後生效',
+            rollbackOk: '已復原至上一版本 v',
+            terminalPrefix: '請在終端機執行：'
+        },
+        'en': {
+            sectionTitle: 'Language & Localization (Antigravity CN)',
+            langLabel: 'Interface Language',
+            langDesc: 'Switch UI, native menu, tray, and sidecar language immediately without restarting.',
+            policyLabel: 'Localization Update Policy',
+            policyDesc: 'Manual by default (zero background network traffic).',
+            policyManual: 'Manual only (Recommended)',
+            policyNotify: 'Notify on new version',
+            policyAuto: 'Auto-update with client',
+            channelLabel: 'Update Transport',
+            channelDesc: 'Auto-detect by default; use a GitHub mirror to bypass your local VPN/proxy.',
+            channelAuto: 'Auto-detect (Default)',
+            channelMirror: 'GitHub Mirror (Skip local proxy)',
+            channelProxy: 'Custom Proxy (SOCKS5 / HTTP)',
+            channelDirect: 'Direct to GitHub only',
+            mirrorPlaceholder: 'https://ghfast.top/',
+            proxyPlaceholder: 'socks5://127.0.0.1:18080 or http://127.0.0.1:7890',
+            btnSave: 'Save',
+            btnChange: 'Change',
+            channelSaved: 'Update transport saved',
+            repoUpdated: 'Pack folder updated',
+            versionLabel: 'Pack Version & Updates',
+            runningPrefix: 'Running v',
+            stagedPrefix: 'Ready to apply v',
+            btnCheck: 'Check Updates',
+            btnDownload: 'Download & Update',
+            btnApplyRestart: 'Restart & Apply',
+            btnTerminalHint: 'View Terminal Instructions',
+            btnRollback: 'Rollback Previous',
+            btnOpen: 'Open',
+            repoDirLabel: 'Pack folder: ',
+            installDirLabel: 'App folder: ',
+            transportLabel: 'Transport: ',
+            protectHint: 'Updates automatically skip proxy_config and personal preferences',
+            checking: 'Checking for updates…',
+            downloading: 'Downloading and verifying update bundle…',
+            rollingBack: 'Rolling back to previous version…',
+            applying: 'Restarting to apply update…',
+            upToDate: 'Already up to date',
+            localReadyPrefix: 'Local pack is already up to date (v',
+            localReadySuffix: '). Click Restart & Apply.',
+            newFound: 'New version available: v',
+            stagedOk: 'Update staged. Restart to apply.',
+            rollbackOk: 'Rolled back to v',
+            terminalPrefix: 'Run in terminal: '
+        }
+    };
+
+    function getCardCopy() {
+        return CARD_COPY[activeLocale] || CARD_COPY['zh-CN'];
+    }
+
+    const APP_SETTINGS_TITLE_RE = /^(?:Application|App Settings|App|应用设置|應用程式設定|應用設定)$/i;
+
+    function findAppSettingsContainer() {
+        if (typeof document === 'undefined' || !document.body) return null;
+        const headings = document.querySelectorAll ? document.querySelectorAll('h1, h2') : [];
+        for (const h of headings) {
+            const txt = norm(h.textContent || '');
+            if (!APP_SETTINGS_TITLE_RE.test(txt)) continue;
+            let cur = h;
+            for (let depth = 0; cur && depth < 5; depth++, cur = cur.parentElement) {
+                const next = cur.nextElementSibling;
+                if (!next || next.nodeType !== Node.ELEMENT_NODE) continue;
+                const cls = String(next.className || '');
+                const hasCard = Boolean(next.querySelector && next.querySelector('.agy-card'));
+                if (hasCard || cls.includes('flex-col')) {
+                    return next;
+                }
+            }
+        }
+        return null;
+    }
+
+    function createPillButton(text, active, disabled, onClick) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = text;
+        btn.disabled = Boolean(disabled);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btn.style.cssText = [
+            'padding:4px 10px',
+            'font-size:12px',
+            'line-height:1.4',
+            'border-radius:6px',
+            'border:1px solid currentColor',
+            'border-color:' + (active ? 'var(--ring, rgba(99,102,241,0.75))' : 'var(--border, rgba(128,128,128,0.35))'),
+            'background:' + (active ? 'rgba(99,102,241,0.16)' : 'transparent'),
+            'color:inherit',
+            'font-weight:' + (active ? '600' : '400'),
+            'cursor:' + (disabled ? 'not-allowed' : 'pointer'),
+            'opacity:' + (disabled ? '0.6' : '1')
+        ].join(';');
+        btn.addEventListener('click', onClick);
+        return btn;
+    }
+
+    function buildSettingRow(label, desc, rightNode) {
+        const row = document.createElement('div');
+        row.className = 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
+        const left = document.createElement('div');
+        left.className = 'min-w-0 flex-1 flex flex-col gap-0.5';
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'flex min-w-0 items-center gap-1.5';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'min-w-0';
+        titleEl.textContent = label;
+        titleWrap.appendChild(titleEl);
+        left.appendChild(titleWrap);
+        if (desc) {
+            const descEl = document.createElement('span');
+            descEl.className = 'text-sm text-muted-foreground whitespace-pre-wrap';
+            descEl.textContent = desc;
+            left.appendChild(descEl);
+        }
+        row.appendChild(left);
+        if (rightNode) {
+            const rightWrap = document.createElement('div');
+            rightWrap.className = 'shrink-0';
+            rightWrap.appendChild(rightNode);
+            row.appendChild(rightWrap);
+        }
+        return row;
+    }
+
+    function maybeTriggerSilentNotifyCheck(st) {
+        if (!ipcRenderer || !st || st.updatePolicy !== 'notify' || safeMode) return;
+        const now = Date.now();
+        const lastTs = Math.max(
+            lastSilentNotifyAt,
+            st.lastCheckedAt ? (Date.parse(st.lastCheckedAt) || 0) : 0
+        );
+        if (lastTs > 0 && (now - lastTs) < NOTIFY_COOLDOWN_MS) return;
+        lastSilentNotifyAt = now;
+        try {
+            Promise.resolve(ipcRenderer.invoke('ag-cn:check-update')).then((res) => {
+                if (res && res.ok && res.hasUpdate && res.remoteVersion) {
+                    if (cardState) {
+                        cardState.lastKnownRemoteVersion = res.remoteVersion;
+                        cardState.lastCheckedAt = new Date().toISOString();
+                    }
+                    cardStatusIsError = false;
+                    cardStatusText = getCardCopy().newFound + res.remoteVersion + (res.notes ? (' — ' + res.notes) : '');
+                    renderAppearanceCard();
+                }
+            }).catch(() => {});
+        } catch (e) {}
+    }
+
+    function renderAppearanceCard() {
+        if (typeof document === 'undefined' || !ipcRenderer || isSubframeWindow()) return;
+        const existing = document.getElementById(APPEARANCE_CARD_ID);
+        if (safeMode) {
+            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+            return;
+        }
+        const bodyContainer = findAppSettingsContainer();
+        if (!bodyContainer) {
+            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+            return;
+        }
+
+        let container = existing;
+        if (!container) {
+            container = document.createElement('div');
+            container.id = APPEARANCE_CARD_ID;
+            container.setAttribute('data-ag-cn-card', '1');
+            container.setAttribute('translate', 'no');
+            container.className = 'notranslate space-y-2';
+            bodyContainer.insertBefore(container, bodyContainer.firstChild);
+        } else if (container.parentElement !== bodyContainer) {
+            bodyContainer.insertBefore(container, bodyContainer.firstChild);
+        }
+
+        const copy = getCardCopy();
+        const st = cardState || {
+            runningVersion: PACK_VERSION,
+            repoVersion: PACK_VERSION,
+            stagedVersion: null,
+            locale: activeLocale,
+            brandTitle: activeBrandTitle,
+            updatePolicy: 'manual',
+            safeMode: false,
+            repoRoot: '',
+            installDir: '',
+            platform: '',
+            canAutoRestartApply: false,
+            transportSummary: 'direct',
+            hasRollback: false,
+            lastKnownRemoteVersion: null,
+            lastCheckedAt: null
+        };
+
+        container.textContent = '';
+
+        // 严格复用 Antigravity 原生 uU 分组标题结构（非加粗，与「通用常规」「远程控制」字重字号完全一致）
+        const headerBlock = document.createElement('div');
+        headerBlock.className = 'flex flex-col gap-1';
+        const headerRow = document.createElement('div');
+        headerRow.className = 'flex items-center justify-between';
+        const headerInner = document.createElement('div');
+        headerInner.className = 'flex items-center gap-1.5';
+        const header = document.createElement('h3');
+        header.className = 'm-0 font-medium';
+        header.textContent = copy.sectionTitle;
+        headerInner.appendChild(header);
+        headerRow.appendChild(headerInner);
+        headerBlock.appendChild(headerRow);
+        container.appendChild(headerBlock);
+
+        const cardWrap = document.createElement('div');
+        const card = document.createElement('div');
+        card.className = 'agy-card bg-transparent rounded-xl border border-border overflow-hidden divide-y divide-border';
+
+        // 1. 界面语言（0ms 乐观热切，后台同步主进程与托盘/菜单/Sidecar）
+        const langBtns = document.createElement('div');
+        langBtns.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
+        for (const [locVal, locText] of [['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English (Original)']]) {
+            langBtns.appendChild(createPillButton(locText, st.locale === locVal, cardBusy, () => {
+                if (activeLocale === locVal) return;
+                if (cardState) cardState.locale = locVal;
+                applyRuntimePrefs({ locale: locVal });
+                Promise.resolve(ipcRenderer.invoke('ag-cn:set-prefs', { locale: locVal })).then((res) => {
+                    if (res && res.state) cardState = res.state;
+                }).catch(() => {});
+            }));
+        }
+        card.appendChild(buildSettingRow(copy.langLabel, copy.langDesc, langBtns));
+
+        // 2. 更新策略
+        const policySelect = document.createElement('select');
+        policySelect.setAttribute('data-ag-cn-control', 'update-policy');
+        policySelect.disabled = cardBusy;
+        policySelect.style.cssText = 'padding:4px 8px;font-size:12px;border-radius:6px;border:1px solid var(--border, rgba(128,128,128,0.35));background:transparent;color:inherit;cursor:pointer;';
+        for (const [pVal, pText] of [
+            ['manual', copy.policyManual],
+            ['notify', copy.policyNotify],
+            ['auto', copy.policyAuto]
+        ]) {
+            const opt = document.createElement('option');
+            opt.value = pVal;
+            opt.textContent = pText;
+            if (st.updatePolicy === pVal) opt.selected = true;
+            policySelect.appendChild(opt);
+        }
+        policySelect.addEventListener('change', async () => {
+            const nextPolicy = policySelect.value;
+            const res = await ipcRenderer.invoke('ag-cn:set-prefs', { updatePolicy: nextPolicy });
+            if (res && res.state) cardState = res.state;
+            renderAppearanceCard();
+        });
+        card.appendChild(buildSettingRow(copy.policyLabel, copy.policyDesc, policySelect));
+
+        // 3.5 更新通道（支持自动 / GitHub 加速镜像 / 自定义代理 / 仅直连）
+        const curChannel = (st.updateChannel === 'mirror' || st.updateChannel === 'proxy' || st.updateChannel === 'direct')
+            ? st.updateChannel
+            : 'auto';
+        const channelSelect = document.createElement('select');
+        channelSelect.setAttribute('data-ag-cn-control', 'update-channel');
+        channelSelect.disabled = cardBusy;
+        channelSelect.style.cssText = 'padding:4px 8px;font-size:12px;border-radius:6px;border:1px solid var(--border, rgba(128,128,128,0.35));background:transparent;color:inherit;cursor:pointer;';
+        for (const [cVal, cText] of [
+            ['auto', copy.channelAuto],
+            ['mirror', copy.channelMirror],
+            ['proxy', copy.channelProxy],
+            ['direct', copy.channelDirect]
+        ]) {
+            const opt = document.createElement('option');
+            opt.value = cVal;
+            opt.textContent = cText;
+            if (curChannel === cVal) opt.selected = true;
+            channelSelect.appendChild(opt);
+        }
+        channelSelect.addEventListener('change', async () => {
+            const nextCh = channelSelect.value;
+            const patch = { updateChannel: nextCh };
+            if (nextCh === 'mirror' && !st.updateMirrorUrl) {
+                patch.updateMirrorUrl = 'https://ghfast.top/';
+            }
+            const res = await ipcRenderer.invoke('ag-cn:set-prefs', patch);
+            if (res && res.ok) {
+                if (res.state) cardState = res.state;
+                cardStatusIsError = false;
+                cardStatusText = copy.channelSaved;
+            } else if (res && res.error) {
+                cardStatusIsError = true;
+                cardStatusText = res.error;
+            }
+            renderAppearanceCard();
+        });
+        card.appendChild(buildSettingRow(copy.channelLabel, copy.channelDesc, channelSelect));
+
+        if (curChannel === 'mirror' || curChannel === 'proxy') {
+            const urlRow = document.createElement('div');
+            urlRow.style.cssText = 'padding:8px 12px;display:flex;align-items:center;gap:8px;';
+            const urlInput = document.createElement('input');
+            urlInput.type = 'text';
+            urlInput.setAttribute('data-ag-cn-control', curChannel === 'mirror' ? 'mirror-url' : 'proxy-url');
+            urlInput.disabled = cardBusy;
+            urlInput.placeholder = curChannel === 'mirror' ? copy.mirrorPlaceholder : copy.proxyPlaceholder;
+            urlInput.value = curChannel === 'mirror'
+                ? (st.updateMirrorUrl || 'https://ghfast.top/')
+                : (st.updateProxyUrl || '');
+            urlInput.style.cssText = 'flex:1;min-width:0;padding:4px 8px;font-size:12px;border-radius:6px;border:1px solid var(--border, rgba(128,128,128,0.35));background:transparent;color:inherit;outline:none;';
+
+            const saveCustomUrl = async () => {
+                const rawVal = urlInput.value.trim();
+                const patch = curChannel === 'mirror'
+                    ? { updateChannel: 'mirror', updateMirrorUrl: rawVal }
+                    : { updateChannel: 'proxy', updateProxyUrl: rawVal };
+                const res = await ipcRenderer.invoke('ag-cn:set-prefs', patch);
+                if (res && res.ok) {
+                    if (res.state) cardState = res.state;
+                    cardStatusIsError = false;
+                    cardStatusText = copy.channelSaved;
+                } else {
+                    cardStatusIsError = true;
+                    cardStatusText = (res && res.error) || '保存失败';
+                }
+                renderAppearanceCard();
+            };
+
+            urlInput.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    saveCustomUrl().catch(() => {});
+                }
+            });
+            urlRow.appendChild(urlInput);
+            urlRow.appendChild(createPillButton(copy.btnSave, false, cardBusy, saveCustomUrl));
+            card.appendChild(urlRow);
+        }
+
+        // 4. 版本与操作区
+        const versionParts = [copy.runningPrefix + (st.runningVersion || PACK_VERSION)];
+        const hasStaged = Boolean(st.stagedVersion && st.stagedVersion !== st.runningVersion);
+        if (hasStaged) {
+            versionParts.push(copy.stagedPrefix + st.stagedVersion);
+        }
+        const actionWrap = document.createElement('div');
+        actionWrap.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
+
+        actionWrap.appendChild(createPillButton(copy.btnCheck, false, cardBusy, async () => {
+            cardBusy = true;
+            cardStatusIsError = false;
+            cardStatusText = copy.checking;
+            cardTerminalHint = '';
+            renderAppearanceCard();
+            try {
+                const res = await ipcRenderer.invoke('ag-cn:check-update');
+                const fresh = await ipcRenderer.invoke('ag-cn:get-state');
+                if (fresh && typeof fresh === 'object') cardState = fresh;
+                if (res && res.ok) {
+                    cardStatusIsError = false;
+                    const latestSt = (fresh && typeof fresh === 'object') ? fresh : st;
+                    const pendingApply = Boolean(latestSt.stagedVersion && latestSt.stagedVersion !== latestSt.runningVersion);
+                    if (res.hasUpdate) {
+                        cardStatusText = copy.newFound + res.remoteVersion + (res.notes ? (' — ' + res.notes) : '');
+                    } else if (pendingApply) {
+                        cardStatusText = copy.localReadyPrefix + latestSt.stagedVersion + copy.localReadySuffix;
+                    } else {
+                        cardStatusText = copy.upToDate + ' (v' + (res.localVersion || latestSt.runningVersion) + ')';
+                    }
+                } else {
+                    cardStatusIsError = true;
+                    cardStatusText = (res && res.error) || '检查失败';
+                }
+            } catch (e) {
+                cardStatusIsError = true;
+                cardStatusText = e && e.message ? e.message : String(e);
+            } finally {
+                cardBusy = false;
+                renderAppearanceCard();
+            }
+        }));
+
+        if (hasStaged) {
+            const primaryLabel = st.canAutoRestartApply ? copy.btnApplyRestart : copy.btnTerminalHint;
+            actionWrap.appendChild(createPillButton(primaryLabel, true, cardBusy, async () => {
+                cardBusy = true;
+                cardStatusIsError = false;
+                cardStatusText = st.canAutoRestartApply ? copy.applying : '';
+                renderAppearanceCard();
+                try {
+                    const res = await ipcRenderer.invoke('ag-cn:apply-restart');
+                    if (!res || !res.ok) {
+                        cardStatusIsError = !res?.terminalHint;
+                        cardStatusText = (res && res.error) || '';
+                        cardTerminalHint = (res && res.terminalHint) || '';
+                    }
+                } catch (e) {
+                    cardStatusIsError = true;
+                    cardStatusText = e && e.message ? e.message : String(e);
+                } finally {
+                    cardBusy = false;
+                    renderAppearanceCard();
+                }
+            }));
+        } else {
+            actionWrap.appendChild(createPillButton(copy.btnDownload, false, cardBusy, async () => {
+                cardBusy = true;
+                cardStatusIsError = false;
+                cardStatusText = copy.downloading;
+                cardTerminalHint = '';
+                renderAppearanceCard();
+                try {
+                    const res = await ipcRenderer.invoke('ag-cn:stage-update');
+                    const fresh = await ipcRenderer.invoke('ag-cn:get-state');
+                    if (fresh && typeof fresh === 'object') cardState = fresh;
+                    if (res && res.ok) {
+                        cardStatusIsError = false;
+                        if (res.alreadyLatest) {
+                            cardStatusText = copy.upToDate + ' (v' + res.version + ')';
+                        } else {
+                            cardStatusText = copy.stagedOk + ' (v' + res.version + ')';
+                            if (res.needsTerminalApply && res.terminalHint) {
+                                cardTerminalHint = res.terminalHint;
+                            }
+                        }
+                    } else {
+                        cardStatusIsError = true;
+                        cardStatusText = (res && res.error) || '更新失败';
+                    }
+                } catch (e) {
+                    cardStatusIsError = true;
+                    cardStatusText = e && e.message ? e.message : String(e);
+                } finally {
+                    cardBusy = false;
+                    renderAppearanceCard();
+                }
+            }));
+        }
+
+        if (st.hasRollback) {
+            actionWrap.appendChild(createPillButton(copy.btnRollback, false, cardBusy, async () => {
+                cardBusy = true;
+                cardStatusIsError = false;
+                cardStatusText = copy.rollingBack;
+                cardTerminalHint = '';
+                renderAppearanceCard();
+                try {
+                    const res = await ipcRenderer.invoke('ag-cn:rollback');
+                    const fresh = await ipcRenderer.invoke('ag-cn:get-state');
+                    if (fresh && typeof fresh === 'object') cardState = fresh;
+                    if (res && res.ok) {
+                        cardStatusIsError = false;
+                        cardStatusText = copy.rollbackOk + (res.restoredVersion || '');
+                    } else {
+                        cardStatusIsError = true;
+                        cardStatusText = (res && res.error) || '回滚失败';
+                    }
+                } catch (e) {
+                    cardStatusIsError = true;
+                    cardStatusText = e && e.message ? e.message : String(e);
+                } finally {
+                    cardBusy = false;
+                    renderAppearanceCard();
+                }
+            }));
+        }
+
+        card.appendChild(buildSettingRow(copy.versionLabel, versionParts.join(' · '), actionWrap));
+
+        if (cardStatusText || cardTerminalHint) {
+            const statusRow = document.createElement('div');
+            statusRow.setAttribute('data-ag-cn-status', '1');
+            statusRow.style.cssText = 'padding:8px 12px;font-size:12px;line-height:1.5;color:' + (cardStatusIsError ? '#ef4444' : 'inherit') + ';opacity:0.9;';
+            statusRow.textContent = cardStatusText + (cardTerminalHint ? (' ' + copy.terminalPrefix + cardTerminalHint) : '');
+            card.appendChild(statusRow);
+        }
+
+        // 5. 路径与通道透明区
+        const footer = document.createElement('div');
+        footer.className = 'text-muted-foreground';
+        footer.style.cssText = 'padding:8px 12px;font-size:11px;line-height:1.6;opacity:0.78;display:flex;flex-direction:column;gap:3px;';
+
+        const makePathLine = (label, value, targetKey, allowChange) => {
+            const line = document.createElement('div');
+            line.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
+            const span = document.createElement('span');
+            span.textContent = label + (value || '-');
+            span.style.cssText = 'word-break:break-all;';
+            line.appendChild(span);
+            if (value) {
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.textContent = '[' + copy.btnOpen + ']';
+                openBtn.setAttribute('data-ag-cn-open', targetKey);
+                openBtn.style.cssText = 'background:transparent;border:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:11px;';
+                openBtn.addEventListener('click', () => {
+                    ipcRenderer.invoke('ag-cn:open-path', { target: targetKey }).catch(() => {});
+                });
+                line.appendChild(openBtn);
+            }
+            if (allowChange) {
+                const changeBtn = document.createElement('button');
+                changeBtn.type = 'button';
+                changeBtn.textContent = '[' + copy.btnChange + ']';
+                changeBtn.setAttribute('data-ag-cn-change', targetKey);
+                changeBtn.disabled = cardBusy;
+                changeBtn.style.cssText = 'background:transparent;border:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:11px;';
+                changeBtn.addEventListener('click', async () => {
+                    try {
+                        const res = await ipcRenderer.invoke('ag-cn:pick-repo-root');
+                        if (!res || res.canceled) return;
+                        if (res.ok) {
+                            if (res.state) cardState = res.state;
+                            cardStatusIsError = false;
+                            cardStatusText = copy.repoUpdated;
+                        } else {
+                            cardStatusIsError = true;
+                            cardStatusText = res.error || '目录无效';
+                        }
+                        renderAppearanceCard();
+                    } catch (e) {
+                        cardStatusIsError = true;
+                        cardStatusText = e && e.message ? e.message : String(e);
+                        renderAppearanceCard();
+                    }
+                });
+                line.appendChild(changeBtn);
+            }
+            return line;
+        };
+
+        footer.appendChild(makePathLine(copy.repoDirLabel, st.repoRoot, 'repoRoot', true));
+        footer.appendChild(makePathLine(copy.installDirLabel, st.installDir, 'installDir', false));
+        const transportLine = document.createElement('div');
+        transportLine.textContent = copy.transportLabel + (st.transportSummary || 'direct');
+        footer.appendChild(transportLine);
+        const protectLine = document.createElement('div');
+        protectLine.textContent = copy.protectHint;
+        footer.appendChild(protectLine);
+
+        card.appendChild(footer);
+        cardWrap.appendChild(card);
+        container.appendChild(cardWrap);
+    }
+
+    function isCardStillInAppSettings(existing) {
+        if (!existing || !existing.isConnected || !existing.parentElement) return false;
+        const headerBlock = existing.parentElement.previousElementSibling;
+        if (!headerBlock || typeof headerBlock.querySelector !== 'function') return false;
+        const h = headerBlock.querySelector('h1, h2');
+        return Boolean(h && APP_SETTINGS_TITLE_RE.test(norm(h.textContent || '')));
+    }
+
+    function scheduleAppearanceCardProbe() {
+        if (!ipcRenderer || safeMode || isSubframeWindow() || cardProbeTimer) return;
+        // O(1) 快速路径：卡片已稳稳挂在应用设置页内且状态已加载，直接跳过，避免扫描 DOM
+        const quickExisting = typeof document !== 'undefined' ? document.getElementById(APPEARANCE_CARD_ID) : null;
+        if (cardState && isCardStillInAppSettings(quickExisting)) return;
+        cardProbeTimer = setTimeout(() => {
+            cardProbeTimer = null;
+            if (!ipcRenderer || safeMode || isSubframeWindow()) return;
+            const existing = document.getElementById(APPEARANCE_CARD_ID);
+            if (cardState && isCardStillInAppSettings(existing)) return;
+            const bodyContainer = findAppSettingsContainer();
+            if (!bodyContainer) {
+                if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+                return;
+            }
+            if (!cardState) {
+                Promise.resolve(ipcRenderer.invoke('ag-cn:get-state')).then((st) => {
+                    if (st && typeof st === 'object') {
+                        cardState = st;
+                        renderAppearanceCard();
+                        maybeTriggerSilentNotifyCheck(st);
+                    }
+                }).catch(() => {});
+            } else if (!existing || existing.parentElement !== bodyContainer) {
+                renderAppearanceCard();
+                maybeTriggerSilentNotifyCheck(cardState);
+            }
+        }, 120);
+    }
+
+    onPrefsChangedHooks.push(() => {
+        if (cardState) {
+            cardState.locale = activeLocale;
+            cardState.brandTitle = activeBrandTitle;
+            cardState.safeMode = safeMode;
+        }
+        renderAppearanceCard();
+    });
 
     if (typeof Element !== 'undefined' && Element.prototype && typeof Element.prototype.attachShadow === 'function' && !Element.prototype.attachShadow._agCnHooked) {
         const origAttachShadow = Element.prototype.attachShadow;

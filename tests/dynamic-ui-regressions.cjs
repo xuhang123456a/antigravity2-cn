@@ -1,0 +1,274 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { createDom, loadRuntime } = require('./helpers/runtime-loader.cjs');
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 35));
+
+test('v2.38.0 split-JSX API key link, banked reset splits, System Settings guide, and placeholder gaps translate cleanly', async t => {
+    const html = [
+        '<div data-testid="api-keys-section">',
+        '  <h2>API Keys</h2>',
+        '  <div id="api-subtitle">Add <span><a id="api-link" href="https://aistudio.google.com/apikey">your Google AI Studio key</a></span> to use Gemini models at API pricing for chats on this computer.</div>',
+        '  <span id="api-saved-end">Saved Gemini API key ending in ab12</span>',
+        '  <input id="api-input" placeholder="Enter API key" />',
+        '  <span id="api-err-save">Failed to save API key. Please try again.</span>',
+        '</div>',
+        '<div id="banked-extra">',
+        '  <span id="banked-count-split" data-testid="banked-resets-count">2<!-- --> available</span>',
+        '  <span id="banked-redeemed">Redeemed Monthly Reset! Pro Quota is back to 100%.</span>',
+        '  <span id="banked-expires">2026/12/31 · Expires Dec 31 (5d left)</span>',
+        '  <span id="banked-ineligible">Your Gemini usage does not need a reset right now (all covered limits are already at 100%).</span>',
+        '  <span id="banked-family">Only your Google One family plan manager can redeem banked resets.</span>',
+        '  <span id="banked-unavailable">Banked resets cannot be used right now.</span>',
+        '  <span id="banked-fail">Could not reset quota right now. Please try again in a moment.</span>',
+        '</div>',
+        '<div id="cua-sys-guide">',
+        '  <span id="guide-drag" role="status">In System Settings, turn on <strong>Antigravity</strong>. If it isn\'t in the list, drag it in from the small window next to System Settings.</span>',
+        '  <span id="guide-plus" role="status">In System Settings, click <strong>+</strong>, choose <strong>Antigravity</strong>, then turn it on.</span>',
+        '  <span id="guide-readd-drag" role="status">Already on? Select <strong>Antigravity</strong>, click <strong>–</strong>, then<!-- --> <!-- -->drag it back in from the small window.</span>',
+        '  <span id="guide-readd-plus" role="status">Already on? Select <strong>Antigravity</strong>, click <strong>–</strong>, then<!-- --> <!-- -->click <strong>+</strong> and add it again.</span>',
+        '</div>',
+        '<div id="split-misc">',
+        '  <div id="ext-always" data-testid="external-link-confirm-always"><span>Always open <code>https:</code> links without asking</span></div>',
+        '  <span id="hold-upload">Hold <kbd>Shift</kbd> to upload</span>',
+        '  <span id="hold-agent">Hold <kbd>Shift</kbd> to add to Agent</span>',
+        '  <div id="remote-enable">Remote Control isn\'t active on this instance. Enable it in <button>Settings</button>, then reopen this dialog.</div>',
+        '  <div id="iframe-hint">Many external websites (such as Google Search, GitHub, or Wikipedia) restrict iframe embedding via <code>X-Frame-Options</code> or <code>CSP</code>. If a page fails to load, use the <span>Open in new tab</span> icon in the URL bar.</div>',
+        '  <div id="del-mcp" data-testid="delete-mcp-modal"><div>Are you sure you want to delete <strong>my-mcp</strong>? This will remove it from your MCP configuration.</div></div>',
+        '  <div id="del-skill-remote">Delete <strong>my-skill</strong>?<!-- --> <!-- -->This removes it from your remote personal skills.</div>',
+        '  <div id="del-skill-config">Delete <strong>my-skill</strong>?<!-- --> <!-- -->This removes it from your config directory.</div>',
+        '  <ol id="snap-list"><li id="snap-goto">Go to <b>Workspace &gt; Restore to Snapshot</b> in the top menu.</li><li id="snap-pick">Select the latest snapshot from the <b>quick pick</b>.</li></ol>',
+        '  <p id="ai-studio-proj">Successfully imported project: <span>my-app</span> from AI Studio</p>',
+        '  <span id="acct-switch">Signed in as user@example.com. To use another account, add it in the <a>Settings</a> and make it the default.</span>',
+        '  <span id="acct-switch-split">Signed in as <!-- -->user@example.com<!-- -->. To use another account, add it in the <a>Accounts tab</a> and make it the default.</span>',
+        '  <div id="commit-n"><span>Commit 3 file changes to</span></div>',
+        '  <div id="commit-n-split"><span id="commit-n-split-span">Commit <!-- -->3<!-- --> file<!-- --> <!-- -->changes<!-- --> to</span></div>',
+        '  <p id="ssh-empty">No hosts in ~/.ssh/config yet. Type one above.</p>',
+        '  <div id="mcp-signin" data-testid="mcp-server-browser-sign-in">Finish signing in to GitHub in your browser.</div>',
+        '  <div id="mcp-signin-split" data-testid="mcp-server-browser-sign-in"><span role="status">Finish signing in to <!-- -->GitHub<!-- --> in your browser.</span></div>',
+        '  <span id="oauth-signin-split" role="status">Finish signing in to <!-- -->Linear<!-- --> in your browser.</span>',
+        '  <button id="best-of-btn">Start Best-of-3</button>',
+        '  <input id="eg-site" placeholder="e.g., example.com" />',
+        '  <div id="run-sel" data-testid="running-selection-bar"><span id="run-sel-cnt">3 selected</span></div>',
+        '  <span id="banked-expires-en">2 banked resets available · Expires Dec 31 (5d left)</span>',
+        '</div>',
+        '<div id="iso-v238-splits">',
+        '  <span id="iso-avail">available</span>',
+        '  <span id="iso-sel">selected</span>',
+        '  <a id="iso-plain-link" href="https://example.com">your Google AI Studio key</a>',
+        '</div>'
+    ].join('\n');
+
+    for (const traditional of [false, true]) {
+        const dom = createDom(`<!doctype html><html><body>${html}</body></html>`);
+        t.after(() => dom.window.close());
+        const win = dom.window;
+        win.eval(loadRuntime({ traditional }));
+        await settle();
+        const doc = win.document;
+
+        if (!traditional) {
+            assert.equal(doc.getElementById('api-subtitle').textContent, '添加您的 Google AI Studio 密钥，即可在这台电脑的对话中按 API 定价使用 Gemini 模型。');
+            assert.equal(doc.getElementById('api-link').textContent, '您的 Google AI Studio 密钥');
+            assert.equal(doc.getElementById('api-saved-end').textContent, '已保存结尾为 ab12 的 Gemini API 密钥');
+            assert.equal(doc.getElementById('api-input').getAttribute('placeholder'), '输入 API 密钥');
+            assert.equal(doc.getElementById('api-err-save').textContent, '保存 API 密钥失败，请重试。');
+            assert.equal(doc.getElementById('banked-count-split').textContent, '2 次可用');
+            assert.equal(doc.getElementById('banked-redeemed').textContent, '已兑换 Monthly Reset！Pro Quota 已恢复至 100%。');
+            assert.equal(doc.getElementById('banked-expires').textContent, '2026/12/31 · 过期时间：Dec 31（剩余 5 天）');
+            assert.equal(doc.getElementById('banked-ineligible').textContent, '您的 Gemini 用量当前无需重置（所有涵盖的额度均已为 100%）。');
+            assert.equal(doc.getElementById('banked-family').textContent, '仅您的 Google One 家庭方案管理员可兑换储备重置。');
+            assert.equal(doc.getElementById('banked-unavailable').textContent, '当前无法使用储备重置。');
+            assert.equal(doc.getElementById('banked-fail').textContent, '当前无法重置配额，请稍后再试。');
+            assert.equal(doc.getElementById('guide-drag').textContent, '在“系统设置”中，开启 Antigravity。如果列表中没有，请从“系统设置”旁的小窗口将它拖入。');
+            assert.equal(doc.getElementById('guide-plus').textContent, '在“系统设置”中，点击 +，选择Antigravity，然后将其开启。');
+            assert.equal(doc.getElementById('guide-readd-drag').textContent, '已经开启？请选择 Antigravity，点击 –，然后从小窗口将它重新拖入。');
+            assert.equal(doc.getElementById('guide-readd-plus').textContent, '已经开启？请选择 Antigravity，点击 –，然后点击 + 重新添加。');
+            assert.equal(doc.getElementById('ext-always').textContent, '始终打开https: 链接且不再询问');
+            assert.equal(doc.getElementById('hold-upload').textContent, '按住Shift 以上传');
+            assert.equal(doc.getElementById('hold-agent').textContent, '按住Shift 以添加到智能体');
+            assert.equal(doc.getElementById('remote-enable').textContent, '当前实例未启用远程控制。请在以下位置启用：设置，然后重新打开此对话框。');
+            assert.equal(doc.getElementById('iframe-hint').textContent, '许多外部网站（如 Google 搜索、GitHub 或维基百科）通过以下机制限制 iframe 内嵌：X-Frame-Options 或 CSP。如果页面加载失败，请使用地址栏中的在新标签页中打开图标。');
+            assert.equal(doc.getElementById('del-mcp').textContent, '确定要删除my-mcp 吗？这将从您的 MCP 配置中移除它。');
+            assert.equal(doc.getElementById('del-skill-remote').textContent, '删除my-skill 吗？这将从您的远程个人技能中移除它。');
+            assert.equal(doc.getElementById('del-skill-config').textContent, '删除my-skill 吗？这将从您的配置目录中移除它。');
+            assert.equal(doc.getElementById('snap-goto').textContent, '前往工作区 > 还原到快照（位于顶部菜单）。');
+            assert.equal(doc.getElementById('snap-pick').textContent, '从以下位置选择最新快照：快速选择。');
+            assert.equal(doc.getElementById('ai-studio-proj').textContent, '已成功导入项目：my-app（来自 AI Studio）');
+            assert.equal(doc.getElementById('acct-switch').textContent, '当前已登录 user@example.com。如需使用其他账户，请在设置中添加该账户并将其设为默认。');
+            assert.equal(doc.getElementById('acct-switch-split').textContent, '当前登录身份：user@example.com。如需使用其他账户，请在账户标签页中添加该账户并将其设为默认。');
+            assert.equal(doc.getElementById('commit-n').textContent, '提交 3 个文件更改到');
+            assert.equal(doc.getElementById('commit-n-split-span').textContent, '提交 3 个文件更改到');
+            assert.equal(doc.getElementById('ssh-empty').textContent, '在 ~/.ssh/config 中尚无主机，请在上方输入。');
+            assert.equal(doc.getElementById('mcp-signin').textContent, '请在浏览器中完成登录 GitHub。');
+            assert.equal(doc.getElementById('mcp-signin-split').textContent, '请在浏览器中完成登录 GitHub。');
+            assert.equal(doc.getElementById('oauth-signin-split').textContent, '请在浏览器中完成登录 Linear。');
+            assert.equal(doc.getElementById('best-of-btn').textContent, '启动 Best-of-3');
+            assert.equal(doc.getElementById('eg-site').getAttribute('placeholder'), '例如：example.com');
+            assert.equal(doc.getElementById('run-sel-cnt').textContent, '已选择 3 项');
+            assert.equal(doc.getElementById('banked-expires-en').textContent, '2 次可用储备重置 · 过期时间：Dec 31（剩余 5 天）');
+        } else {
+            assert.equal(doc.getElementById('api-subtitle').textContent, '新增您的 Google AI Studio 金鑰，即可在這部電腦上的對話中依 API 定價使用 Gemini 模型。');
+            assert.equal(doc.getElementById('banked-count-split').textContent, '2 次可用');
+            assert.equal(doc.getElementById('guide-drag').textContent, '在「系統設定」中，開啟 Antigravity。如果清單中沒有，請從「系統設定」旁的小視窗將它拖曳進來。');
+            assert.equal(doc.getElementById('del-mcp').textContent, '確定要刪除my-mcp 嗎？這將會把它從您的 MCP 設定中移除。');
+            assert.equal(doc.getElementById('del-skill-remote').textContent, '刪除my-skill 嗎？這將會把它從您的遠端個人技能中移除。');
+            assert.equal(doc.getElementById('acct-switch-split').textContent, '目前登入身分：user@example.com。若要使用其他帳戶，請在帳戶分頁中新增該帳戶並將其設為預設。');
+            assert.equal(doc.getElementById('commit-n-split-span').textContent, '提交 3 個檔案變更至');
+            assert.equal(doc.getElementById('mcp-signin-split').textContent, '請在瀏覽器中完成登入 GitHub。');
+            assert.equal(doc.getElementById('oauth-signin-split').textContent, '請在瀏覽器中完成登入 Linear。');
+            assert.equal(doc.getElementById('banked-expires-en').textContent, '2 次可用儲備重設 · 到期日：Dec 31（剩餘 5 天）');
+        }
+
+        assert.equal(doc.getElementById('iso-avail').textContent, 'available');
+        assert.equal(doc.getElementById('iso-sel').textContent, 'selected');
+        assert.equal(doc.getElementById('iso-plain-link').textContent, 'your Google AI Studio key');
+    }
+});
+
+test('v2.39.0 Settings Search, sidebar team agents, Git push counts, split-JSX credits, and scoped UI terms translate cleanly in SC and TC', async t => {
+    const html = [
+        '<div id="settings-search-palette">',
+        '  <span id="palette-prefix">Settings</span>',
+        '  <input id="palette-input" placeholder="Search settings..." />',
+        '  <div id="palette-empty">Type to search settings</div>',
+        '  <p id="palette-nomatch" data-testid="settings-search-empty">No settings match “foobar”</p>',
+        '</div>',
+        '<div id="v239-dynamic">',
+        '  <button id="hide-agent" aria-label="Hide Planner from sidebar">Hide</button>',
+        '  <button id="show-agent" aria-label="Show Planner in sidebar">Show</button>',
+        '  <span id="git-pushed">Pushed 2 commits to main.</span>',
+        '  <div id="trust-title">Trust folders in MyProj?</div>',
+        '  <span id="live-timer" role="timer" aria-label="Live chat, 1m 10s">1m 10s</span>',
+        '  <span id="google-search">Search Google for "antigravity"</span>',
+        '  <span id="ckpt">Checkpoint #3 (Steps 4–7) (Intent Only)</span>',
+        '  <div id="install-used">Install folder "/tmp/foo" is already in use</div>',
+        '  <span id="turn-one">Turn 3</span>',
+        '  <span id="turn-range">Turns 1–4</span>',
+        '  <button id="del-sq" aria-label="Delete side question: Why?"></button>',
+        '  <button id="env-pill" aria-label="Environment: Cloud"></button>',
+        '  <span id="proj-opt">Project: Demo</span>',
+        '  <span id="fork-cur">Fork in Current Folder</span>',
+        '  <span id="fork-wt">Fork in New Git Worktree</span>',
+        '  <span id="offline-auto">Connect an account so the agent can run automations while you\'re offline.</span>',
+        '</div>',
+        '<div id="v239-splits">',
+        '  <div id="credits-split">AI Credits are used when you\'ve exceeded your model quota.<!-- --> Keep track of your current AI Credits in the<!-- --> <button id="models-tab-btn" type="button">Models Tab</button>.</div>',
+        '  <form id="mcp-auth-form"><fieldset><legend id="auth-legend">Authentication</legend></fieldset></form>',
+        '  <button id="relaunch-btn" type="button">Relaunch</button>',
+        '  <nav id="sidebar-nav"><span id="snoozed-sec">Snoozed</span></nav>',
+        '  <h2 id="dictation-h2">Dictation</h2>',
+        '  <button id="vis-toggle" type="button">Private</button>',
+        '  <span id="iso-auth">Authentication</span>',
+        '  <span id="iso-private">Private</span>',
+        '</div>',
+        '<div id="app-settings-root">',
+        '  <h2>App</h2>',
+        '  <div class="flex-col"><div class="agy-card"></div></div>',
+        '</div>'
+    ].join('\n');
+
+    for (const traditional of [false, true]) {
+        const dom = createDom(`<!doctype html><html><body>${html}</body></html>`);
+        t.after(() => dom.window.close());
+        const win = dom.window;
+        win.require = (id) => {
+            if (id !== 'electron') throw new Error('unexpected require');
+            return {
+                ipcRenderer: {
+                    on() {},
+                    invoke: async (ch) => {
+                        if (ch === 'ag-cn:get-state') {
+                            return {
+                                runningVersion: '2.39.0',
+                                repoVersion: '2.39.0',
+                                stagedVersion: null,
+                                locale: traditional ? 'zh-TW' : 'zh-CN',
+                                brandTitle: 'english',
+                                updatePolicy: 'manual',
+                                updateChannel: 'auto',
+                                safeMode: false,
+                                repoRoot: 'E:\\qqx\\antigravity2-cn',
+                                installDir: 'C:\\Antigravity',
+                                platform: 'win32',
+                                canAutoRestartApply: true,
+                                transportSummary: 'direct'
+                            };
+                        }
+                        return { ok: true };
+                    }
+                }
+            };
+        };
+        win.eval(loadRuntime({ traditional }));
+        const doc = win.document;
+        for (let i = 0; i < 30 && !doc.getElementById('ag-cn-settings-card'); i++) {
+            await settle();
+        }
+
+        // Appearance card must no longer expose the obsolete Top-Left Brand Title control
+        const card = doc.getElementById('ag-cn-settings-card');
+        assert.ok(card, 'Expected ag-cn-settings-card to render');
+        assert.equal(card.textContent.includes('左上角品牌'), false);
+
+        if (!traditional) {
+            assert.equal(doc.getElementById('palette-prefix').textContent, '设置');
+            assert.equal(doc.getElementById('palette-input').getAttribute('placeholder'), '搜索设置...');
+            assert.equal(doc.getElementById('palette-empty').textContent, '输入以搜索设置');
+            assert.equal(doc.getElementById('palette-nomatch').textContent, '没有匹配“foobar”的设置');
+            assert.equal(doc.getElementById('hide-agent').getAttribute('aria-label'), '在侧边栏隐藏 Planner');
+            assert.equal(doc.getElementById('show-agent').getAttribute('aria-label'), '在侧边栏显示 Planner');
+            assert.equal(doc.getElementById('git-pushed').textContent, '已推送 2 个提交至 main。');
+            assert.equal(doc.getElementById('trust-title').textContent, '信任 MyProj 中的文件夹吗？');
+            assert.equal(doc.getElementById('live-timer').getAttribute('aria-label'), '实时对话，1m 10s');
+            assert.equal(doc.getElementById('google-search').textContent, '在 Google 中搜索“antigravity”');
+            assert.equal(doc.getElementById('ckpt').textContent, '检查点 #3 (步骤 4–7)（仅意图）');
+            assert.equal(doc.getElementById('install-used').textContent, '安装文件夹“/tmp/foo”已被使用');
+            assert.equal(doc.getElementById('turn-one').textContent, '第 3 轮');
+            assert.equal(doc.getElementById('turn-range').textContent, '第 1–4 轮');
+            assert.equal(doc.getElementById('del-sq').getAttribute('aria-label'), '删除侧边提问：Why?');
+            assert.equal(doc.getElementById('env-pill').getAttribute('aria-label'), '环境：Cloud');
+            assert.equal(doc.getElementById('proj-opt').textContent, '项目：Demo');
+            assert.equal(doc.getElementById('fork-cur').textContent, '在当前文件夹中分叉');
+            assert.equal(doc.getElementById('fork-wt').textContent, '在新的 Git 工作树中分叉');
+            assert.equal(doc.getElementById('offline-auto').textContent, '连接账户，以便智能体在您离线时运行自动化。');
+            assert.equal(doc.getElementById('credits-split').textContent, '超出模型配额时将使用 AI 额度。您可以在此查看当前的 AI 额度：模型选项卡。');
+            assert.equal(doc.getElementById('auth-legend').textContent, '身份验证');
+            assert.equal(doc.getElementById('relaunch-btn').textContent, '重新启动');
+            assert.equal(doc.getElementById('snoozed-sec').textContent, '已延后');
+            assert.equal(doc.getElementById('dictation-h2').textContent, '语音听写');
+            assert.equal(doc.getElementById('vis-toggle').textContent, '私密');
+            assert.equal(doc.getElementById('iso-auth').textContent, 'Authentication');
+            assert.equal(doc.getElementById('iso-private').textContent, 'Private');
+        } else {
+            assert.equal(doc.getElementById('palette-prefix').textContent, '設定');
+            assert.equal(doc.getElementById('palette-input').getAttribute('placeholder'), '搜尋設定...');
+            assert.equal(doc.getElementById('palette-empty').textContent, '輸入以搜尋設定');
+            assert.equal(doc.getElementById('palette-nomatch').textContent, '沒有符合「foobar」的設定');
+            assert.equal(doc.getElementById('hide-agent').getAttribute('aria-label'), '在側邊欄隱藏 Planner');
+            assert.equal(doc.getElementById('show-agent').getAttribute('aria-label'), '在側邊欄顯示 Planner');
+            assert.equal(doc.getElementById('git-pushed').textContent, '已推送 2 筆提交至 main。');
+            assert.equal(doc.getElementById('trust-title').textContent, '信任 MyProj 中的資料夾嗎？');
+            assert.equal(doc.getElementById('live-timer').getAttribute('aria-label'), '即時對話，1m 10s');
+            assert.equal(doc.getElementById('google-search').textContent, '在 Google 中搜尋「antigravity」');
+            assert.equal(doc.getElementById('ckpt').textContent, '檢查點 #3 (步驟 4–7)（僅意圖）');
+            assert.equal(doc.getElementById('install-used').textContent, '安裝資料夾「/tmp/foo」已被使用');
+            assert.equal(doc.getElementById('turn-one').textContent, '第 3 輪');
+            assert.equal(doc.getElementById('turn-range').textContent, '第 1–4 輪');
+            assert.equal(doc.getElementById('del-sq').getAttribute('aria-label'), '刪除側邊提問：Why?');
+            assert.equal(doc.getElementById('env-pill').getAttribute('aria-label'), '環境：Cloud');
+            assert.equal(doc.getElementById('proj-opt').textContent, '專案：Demo');
+            assert.equal(doc.getElementById('fork-cur').textContent, '在目前資料夾中建立分支');
+            assert.equal(doc.getElementById('fork-wt').textContent, '在新的 Git Worktree 中建立分支');
+            assert.equal(doc.getElementById('offline-auto').textContent, '連結帳戶，以便代理在您離線時執行自動化。');
+            assert.equal(doc.getElementById('credits-split').textContent, '超出模型配額時將使用 AI 點數。您可以在此檢視目前的 AI 點數：模型分頁。');
+            assert.equal(doc.getElementById('auth-legend').textContent, '身分驗證');
+            assert.equal(doc.getElementById('relaunch-btn').textContent, '重新啟動');
+            assert.equal(doc.getElementById('snoozed-sec').textContent, '已延後');
+            assert.equal(doc.getElementById('dictation-h2').textContent, '語音聽寫');
+            assert.equal(doc.getElementById('vis-toggle').textContent, '私人');
+            assert.equal(doc.getElementById('iso-auth').textContent, 'Authentication');
+            assert.equal(doc.getElementById('iso-private').textContent, 'Private');
+        }
+    }
+});
