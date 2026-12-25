@@ -1196,6 +1196,7 @@
 
     const DYNAMIC_RULES = [
         // 列表展开 / 收起明细
+        [/^Show\s+(\d+)\s+more\s*\((\d+)\s+remaining\)$/i, (m, batch, rem) => USE_TW ? ('再顯示 ' + batch + ' 項（尚餘 ' + rem + ' 項）') : ('再显示 ' + batch + ' 项（还剩 ' + rem + ' 项）')],
         // 省略号跟着原文：「Show 3 more」不补「...」
         [/^Show\s+(\d+)\s+more(\s+(results?|items?|commands?|options?))?(\.\.\.|…)?$/i, (m, num, p2, type, ell) => {
             const tail = ell || '';
@@ -1226,6 +1227,8 @@
         [/^including\s+(\d+)\s+active conversations?([.。])?$/i, (m, count, dot) => (USE_TW ? ("包含 " + count + " 個活躍對話") : ("包含 " + count + " 个活跃会话")) + (dot ? "。" : "")],
         [/^(\d+)\s+active conversations?([.。])?$/i, (m, count, dot) => (USE_TW ? (count + " 個活躍對話") : (count + " 个活跃会话")) + (dot ? "。" : "")],
         [/^Are you sure you want to delete (the |this )?project (.+?)\??$/i, (m, article, name) => USE_TW ? ("您確定要刪除專案 " + name + " 嗎？") : ("您确定要删除项目 " + name + " 吗？")],
+        [/^Are you sure you want to delete (the |this )?workspace (.+?)\??$/i, (m, article, name) => USE_TW ? ("您確定要刪除工作區 " + name + " 嗎？") : ("您确定要删除工作区 " + name + " 吗？")],
+        [/^Are you sure you want to delete the hook\s+"(.+?)"\??$/i, (m, name) => USE_TW ? ("確定要刪除 Hook「" + name + "」嗎？") : ("确定要删除 Hook“" + name + "”吗？")],
         [/^Marked\s+(\d+)\s+conversations?\s+as\s+read$/i, (m, count) => USE_TW ? ("已將 " + count + " 個對話標記為已讀") : ("已将 " + count + " 个会话标记为已读")],
         [/^No more older messages,\s*showing\s+(\d+)\s+of\s+(\d+)$/i, (m, a, b) => USE_TW ? ("沒有更多歷史訊息，目前顯示 " + a + " / " + b + " 則") : ("没有更多历史消息，当前显示 " + a + " / " + b + " 条")],
 
@@ -1692,6 +1695,8 @@
 
         // v2.33.0 新增界面：浏览数据/Cookie、快捷键方案、远程登录、套件审查、协调器选择器、权限询问与模型下架提示
         [/^Account this MCP server uses:\s*(.+)$/i, (m, acc) => (USE_TW ? "此 MCP 伺服器使用的帳戶：" : "此 MCP 服务器使用的账户：") + acc],
+        [/^Add bundle installs\s+(\d+)\s+plugins?;\s*the ones you already have stay as they are\.$/i, (_m, n) => USE_TW ? ('新增套件將安裝 ' + n + ' 個外掛程式；既有外掛程式維持不變。') : ('添加套件将安装 ' + n + ' 个插件；已有插件保持不变。')],
+        [/^Add bundle installs\s+(\d+)\s+plugins?\.$/i, (_m, n) => USE_TW ? ('新增套件將安裝 ' + n + ' 個外掛程式。') : ('添加套件将安装 ' + n + ' 个插件。')],
         [/^Add bundle\s+(.+)$/i, (m, name) => (USE_TW ? "新增套件 " : "添加套件 ") + name],
         [/^Add\s*\((\d+)\)$/i, (m, n) => (USE_TW ? "新增 (" : "添加 (") + n + ")"],
         [/^Add shortcut for\s+(.+)$/i, (m, cmd) => (USE_TW ? "為 " : "为 ") + (lookupDict(cmd) || cmd) + (USE_TW ? " 新增快速鍵" : " 添加快捷键")],
@@ -1774,7 +1779,7 @@
         [/^Opens external link:\s*(.+)$/i, (m, url) => (USE_TW ? "開啟外部連結：" : "打开外部链接：") + url],
         [/^Page\s+(\d+)\s+failed to load$/i, (m, p) => USE_TW ? ("第 " + p + " 頁載入失敗") : ("第 " + p + " 页加载失败")],
         [/^Plan,\s*(\d+)\s+of\s+(\d+)\s+steps?\s+done$/i, (m, a, b) => USE_TW ? ("計畫，已完成 " + a + " / " + b + " 步") : ("计划，已完成 " + a + " / " + b + " 步")],
-        [/^Playback speed\s+([0-9.]+x)$/i, (m, spd) => "播放速度 " + spd],
+        [/^Playback speed\s+(.+)$/i, (m, spd) => "播放速度 " + spd],
         [/^Plugins in\s+(.+)$/i, (m, cat) => (lookupDict(cat) || cat) + (USE_TW ? " 中的外掛程式" : " 中的插件")],
         [/^(\d+)\s+plugins?$/i, (m, n) => n + (USE_TW ? " 個外掛程式" : " 个插件")],
         [/^(\d+)\s+plugins?,\s*all already installed\.\s+Adding the bundle installs plugins it gains later\.?$/i, (m, n) => USE_TW ? (n + " 個外掛程式，均已安裝。新增套件後將自動安裝後續新增的外掛程式。") : (n + " 个插件，均已安装。添加套件后将自动安装后续新增的插件。")],
@@ -1828,6 +1833,8 @@
         }],
         [/^Agent permissions preset selector,\s*current:\s*(.+)$/i, (m, p) => (USE_TW ? "代理權限預設選擇器，目前：" : "智能体权限预设选择器，当前：") + (lookupDict(p) || p)],
         [/^Agent permissions preset:\s*(.+?),\s*(.+)$/i, (m, p, s) => (USE_TW ? "代理權限預設：" : "智能体权限预设：") + (lookupDict(p) || p) + "，" + (lookupDict(s) || s)],
+        [/^Allow the\s+(.+?)\s+plugin to\s+(.+?)\?$/i, (m, plugin, action) => USE_TW ? ('要允許 ' + plugin + ' 外掛程式 ' + action + ' 嗎？') : ('要允许 ' + plugin + ' 插件 ' + action + ' 吗？')],
+        [/^Allow this plugin to\s+(.+?)\?$/i, (m, action) => USE_TW ? ('要允許此外掛程式 ' + action + ' 嗎？') : ('要允许此插件 ' + action + ' 吗？')],
         [/^(Save rule to always allow|Allow)\s+(.+?)\?$/i, (m, verb, act) => {
             const isSave = /^Save/i.test(verb);
             const actTrim = act.trim();
@@ -2264,6 +2271,7 @@
         [/^(.+?)\s+reacted with\s+(.+)$/i, (m, who, r) => who + (USE_TW ? ' 已回應 ' : ' 回应了 ') + translateReactionLabel(r)],
         [/^Preview\s+(.+)$/i, (m, item) => /^unavailable\b/i.test(item.trim()) ? m : ((USE_TW ? '預覽 ' : '预览 ') + item)],
         [/^Adding\.\.\.\s*(.+)$/i, (m, item) => (USE_TW ? '正在新增 ' : '正在添加 ') + item],
+        [/^Added\s+"(.+?)"\.\s*Please continue\.?$/i, (m, name) => USE_TW ? ('已新增「' + name + '」，請繼續。') : ('已添加“' + name + '”，请继续。')],
         [/^Added\s+(.+?)\s+and installed\s+(.+?)\.?$/i, (m, a, b) => USE_TW ? ('已新增 ' + a + ' 並安裝 ' + b + '。') : ('已添加 ' + a + ' 并安装 ' + b + '。')],
         [/^Added\s+(.+)$/i, (m, item) => (USE_TW ? '已新增 ' : '已添加 ') + item],
         [/^Retry uploading\s+(.+)$/i, (m, item) => (USE_TW ? '重試上傳 ' : '重试上传 ') + item],
@@ -2438,6 +2446,9 @@
             return verb + name + (USE_TW ? '，即時觀看' : '，实时观看');
         }],
 
+        [/^Updated\s+(\d+)\s+plugins?;\s*(\d+)\s+paused to review changes$/i, (_m, a, b) => USE_TW ? ('已更新 ' + a + ' 個外掛程式；' + b + ' 個已暫停以檢閱變更') : ('已更新 ' + a + ' 个插件；' + b + ' 个已暂停以审查变更')],
+        [/^Updated\s+(\d+)\s+plugins?$/i, (_m, n) => USE_TW ? ('已更新 ' + n + ' 個外掛程式') : ('已更新 ' + n + ' 个插件')],
+        [/^Updated\s+(\d+)\s+of\s+(\d+),\s*(\d+)\s+failed:\s*(.+)$/i, (_m, ok, total, fail, reason) => USE_TW ? ('已更新 ' + ok + ' / ' + total + ' 個，' + fail + ' 個失敗：' + reason) : ('已更新 ' + ok + ' / ' + total + ' 个，' + fail + ' 个失败：' + reason)],
         [/^(Running|Ran|Searching|Searched|Analyzing|Analyzed|Reading|Editing|Edited|Writing|Wrote|Creating|Created|Deleting|Deleted|Viewing|Listing|Listed|Checking|Checked|Calling|Called|Invoking|Invoked|Executing|Executed|Fetching|Fetched|Updating|Updated|Waiting for)\s+(.+)$/, (m, verb, rest) => {
             const restTrim = rest.trim();
             if (!restTrim || restTrim.length > 100 || /[.!?。！？]$/.test(restTrim)) return m;
@@ -2496,6 +2507,246 @@
             return (ellipsis ? '... ' : '') + (USE_TW ? ('還有 ' + num + ' ' + uZh + '，已截斷顯示。') : ('还有 ' + num + ' ' + uZh + '，已截断显示。'));
         }],
         [/^(\.\.\.\s*)?truncated for display\.?$/i, (m, ellipsis) => (ellipsis ? '... ' : '') + (USE_TW ? '已截斷顯示。' : '已截断显示。')],
+
+        // 上下文窗口、跨源 iframe 报错与 ICU 动态计数
+        [/^UNSUPPORTED_IN_CROSS_ORIGIN_FRAME:\s*Cross-site subframe\s*\(([^)]+)\)\s*is redacted and raw input cannot be delivered there\.\s*Act on it through\s*(page\.frameLocator\([^)]*\)),\s*which reveals it\.?$/i, (m, frame, locator) => USE_TW
+            ? ('不支援跨來源影格：跨網站子影格（' + frame + '）已遮罩，無法直接傳送原始輸入。請改用 ' + locator + ' 操作以顯示其內容。')
+            : ('不支持跨源框架：跨站子框架（' + frame + '）已脱敏隐藏，无法直接向其传递原始输入。请改用 ' + locator + ' 进行操作。')],
+        [/^UNSUPPORTED_IN_CROSS_ORIGIN_FRAME:\s*Raw\s+(.+?)\s+at\s*\(([^)]+)\)\s+lands in a cross-origin frame and cannot be delivered there\.\s*Act on its elements through refs instead,\s*for example\s*(.+)$/i, (m, actionType, coords, example) => USE_TW
+            ? ('不支援跨來源影格：位於（' + coords + '）的原始 ' + actionType + ' 落在跨來源影格中，無法直接傳送。請改透過元素參照（refs）操作，例如 ' + example)
+            : ('不支持跨源框架：位于（' + coords + '）的原始 ' + actionType + ' 落在跨源框架中，无法直接传递。请改通过元素引用（refs）操作，例如 ' + example)],
+        [/^([0-9][0-9.,]*[kKmM]?)\s+of\s+([0-9][0-9.,]*[kKmM]?)\s+tokens$/i, (m, used, total) => '已用 ' + used + ' / 共 ' + total + ' Token'],
+        [/^(\d+)%\s+used$/i, (m, pct) => '已用 ' + pct + '%'],
+        [/^(\d+)\s+items?$/i, (m, n) => USE_TW ? (n + ' 個項目') : (n + ' 项')],
+        [/^(\d+)\s+items?\s+selected$/i, (m, n) => USE_TW ? ('已選取 ' + n + ' 個項目') : ('已选择 ' + n + ' 项')],
+        [/^\((\d+)\s+subagents?\)$/i, (m, n) => USE_TW ? ('(' + n + ' 個子代理)') : ('(' + n + ' 个子代理)')],
+        [/^(\d+)\s+new team agents?$/i, (m, n) => USE_TW ? (n + ' 個新團隊代理') : (n + ' 个新团队智能体')],
+        [/^Stop\s+(\d+)\s+selected$/i, (m, n) => USE_TW ? ('停止所選的 ' + n + ' 項') : ('停止所选的 ' + n + ' 项')],
+        [/^Imported\s+(\d+)\s+items?\s+into Antigravity\.?$/i, (m, n) => USE_TW ? ('已將 ' + n + ' 個項目匯入 Antigravity。') : ('已将 ' + n + ' 项导入 Antigravity。')],
+        [/^Moved queued message to position\s+(\d+)\s+of\s+(\d+)$/i, (m, pos, total) => USE_TW ? ('已將佇列訊息移至第 ' + pos + ' / ' + total + ' 位') : ('已将排队消息移至第 ' + pos + ' / ' + total + ' 位')],
+        [/^Agent:\s*(.+?)\.\s*Change it in the model menu\.?$/i, (m, name) => USE_TW ? ('代理：' + name + '。請在模型選單中變更。') : ('智能体：' + name + '。请在模型菜单中更改。')],
+        [/^Back to\s+([A-Z][A-Za-z0-9 &/_-]{1,40})$/, (m, target) => (USE_TW ? '返回 ' : '返回 ') + target],
+
+        // v2.42.0 动态词条（远程配对、自定义 MCP、插件套件、使用电脑、语音听写、工作区与用量统计）
+        [/^Adds\s+(.+?)\s*·\s*Removes\s+(.+)$/, (m, added, removed) => '新增 ' + added + ' · 移除 ' + removed],
+        [/^Removed with update in\s+(.+)$/i, (m, target) => '已在 ' + target + ' 更新中移除'],
+        [/^All plugins in this bundle are blocked by organization policy:\s*(.+)$/i, (m, list) => USE_TW ? ('此套件中的所有外掛程式均已被組織原則封鎖：' + list) : ('此套件中的所有插件均已被组织策略阻止：' + list)],
+        [/^Remaining plugins in this bundle are blocked by organization policy:\s*(.+)$/i, (m, list) => USE_TW ? ('此套件中其餘外掛程式均已被組織原則封鎖：' + list) : ('此套件中其余插件均已被组织策略阻止：' + list)],
+        [/^Also saved in\s+(.+)$/i, (m, target) => USE_TW ? ('同時儲存於 ' + target) : ('同时保存在 ' + target)],
+        [/^Always allow '(.+)'$/i, (m, target) => USE_TW ? ('一律允許「' + target + '」') : ('始终允许“' + target + '”')],
+        [/^Always isn't offered for\s+(.+?):\s*it runs as a standalone executable without an app bundle\.$/i, (m, target) => USE_TW
+            ? ('無法為 ' + target + ' 提供「一律允許」：其以獨立執行檔方式運作，沒有應用程式套件。')
+            : ('无法为 ' + target + ' 提供“始终允许”：它作为独立可执行文件运行，没有应用程序包。')],
+        [/^An MCP server with this URL is already configured:\s*(.+?)\.$/i, (m, url) => USE_TW ? ('已設定使用此 URL 的 MCP 伺服器：' + url + '。') : ('已配置使用此 URL 的 MCP 服务器：' + url + '。')],
+        [/^Automatically create new\s+(.+?)\s+and\s+(.+?)\s+workspaces when the conversation starts,\s*and reuse\s+(.+)$/i, (m, a, b, c) => USE_TW
+            ? ('對話開始時自動建立新的 ' + a + ' 與 ' + b + ' 工作區，並重複使用 ' + c)
+            : ('会话开始时自动创建新的 ' + a + ' 和 ' + b + ' 工作区，并复用 ' + c)],
+        [/^Automatically create new\s+(.+?)\s+and\s+(.+?)\s+workspaces when the conversation starts$/i, (m, a, b) => USE_TW
+            ? ('對話開始時自動建立新的 ' + a + ' 與 ' + b + ' 工作區')
+            : ('会话开始时自动创建新的 ' + a + ' 和 ' + b + ' 工作区')],
+        [/^Bring rules, skills, MCP servers, and recent local chats from other coding apps into\s+(.+?)\.$/i, (m, app) => USE_TW
+            ? ('將其他開發應用程式中的規則、技能、MCP 伺服器與近期本機對話匯入 ' + app + '。')
+            : ('将其他编程应用中的规则、技能、MCP 服务器和最近本地会话导入 ' + app + '。')],
+        [/^(Input|Output|Cache):\s*([^\s/]+)\s*\/\s*1M tokens$/i, (m, kind, price) => {
+            const kLow = kind.toLowerCase();
+            const label = kLow === 'input' ? (USE_TW ? '輸入' : '输入')
+                : (kLow === 'output' ? (USE_TW ? '輸出' : '输出') : (USE_TW ? '快取' : '缓存'));
+            return label + '：' + price + ' / 1M Token';
+        }],
+        [/^Configure remote control, network secrets, environment variables, and runtime settings for your local and\s+(.+?)\s+environments\.$/i, (m, env) => USE_TW
+            ? ('設定本機與 ' + env + ' 環境的遠端控制、網路金鑰、環境變數及執行階段設定。')
+            : ('配置本地和 ' + env + ' 环境的远程控制、网络密钥、环境变量及运行时设置。')],
+        [/^(Confirm action|Foreground action|Purchase|Send|Share|Delete)\s+in\s+(.+)$/, (m, act, target) => {
+            const aLow = act.toLowerCase();
+            if (aLow === 'confirm action') return USE_TW ? ('在 ' + target + ' 中確認動作') : ('在 ' + target + ' 中确认操作');
+            if (aLow === 'foreground action') return USE_TW ? ('在 ' + target + ' 中執行前景動作') : ('在 ' + target + ' 中执行前台操作');
+            if (aLow === 'purchase') return USE_TW ? ('在 ' + target + ' 中購買') : ('在 ' + target + ' 中购买');
+            if (aLow === 'send') return USE_TW ? ('在 ' + target + ' 中傳送') : ('在 ' + target + ' 中发送');
+            if (aLow === 'share') return '在 ' + target + ' 中分享';
+            return USE_TW ? ('在 ' + target + ' 中刪除') : ('在 ' + target + ' 中删除');
+        }],
+        [/^Conversation:\s*(.+)$/, (m, name) => (USE_TW ? '對話：' : '会话：') + name],
+        [/^Expires in\s+(.+)$/i, (m, dur) => USE_TW ? ('將於 ' + dur + ' 後過期') : ('将在 ' + dur + ' 后过期')],
+        [/^Failed to update\s+(.+)$/i, (m, name) => USE_TW ? ('更新 ' + name + ' 失敗') : ('更新 ' + name + ' 失败')],
+        [/^Header\s+(\d+)\s+(name|value)$/i, (m, idx, part) => {
+            const isName = part.toLowerCase() === 'name';
+            return USE_TW ? ('標頭 ' + idx + (isName ? ' 名稱' : ' 值')) : ('请求头 ' + idx + (isName ? ' 名称' : ' 值'));
+        }],
+        [/^Include\s+(.+?)\s+in bundle$/i, (m, name) => '在套件中包含 ' + name],
+        [/^(Resume|Resuming)\s+environment to load\s+(.+)$/i, (m, verb, target) => {
+            const ing = verb.toLowerCase() === 'resuming';
+            return USE_TW
+                ? ((ing ? '正在繼續' : '繼續') + '環境以載入 ' + target)
+                : ((ing ? '正在恢复' : '恢复') + '环境以加载 ' + target);
+        }],
+        [/^Retry\s+(loading|updating)\s+(.+)$/i, (m, act, target) => {
+            const isLoad = act.toLowerCase() === 'loading';
+            return USE_TW
+                ? ('重試' + (isLoad ? '載入' : '更新') + ' ' + target)
+                : ('重试' + (isLoad ? '加载' : '更新') + ' ' + target);
+        }],
+        [/^Review setup for\s+(.+)$/i, (m, name) => USE_TW ? ('檢閱 ' + name + ' 的設定') : ('检查 ' + name + ' 的配置')],
+        [/^Setup required to finish updating\s+(\d+)\s+plugins?$/i, (_m, n) => USE_TW ? ('完成更新 ' + n + ' 個外掛程式前需要完成設定') : ('完成更新 ' + n + ' 个插件前需要完成设置')],
+        [/^Setup required to finish updating\s+(.+)$/i, (m, name) => USE_TW ? ('需要完成設定才能完成 ' + name + ' 的更新') : ('需要完成配置才能完成 ' + name + ' 的更新')],
+        [/^Signed by\s+(.+)$/i, (m, signer) => USE_TW ? ('簽署者：' + signer) : ('签名者：' + signer)],
+        [/^(Tot|Turn):\s*([^\s/]+)\/([^\s]+)(?:\s+(.+))?$/, (m, kind, a, b, rest) => {
+            const label = kind === 'Tot' ? (USE_TW ? '總計' : '总计') : (USE_TW ? '本輪' : '本轮');
+            return label + '：' + a + '/' + b + (rest ? (' ' + rest) : '');
+        }],
+        [/^Unable to load image:\s*(.+)$/i, (m, name) => USE_TW ? ('無法載入圖片：' + name) : ('无法加载图片：' + name)],
+        [/^Unpair\s+(.+?)\s*\(([^)]+)\)$/i, (m, name, id) => USE_TW ? ('取消配對 ' + name + ' (' + id + ')') : ('取消配对 ' + name + ' (' + id + ')')],
+        [/^Using computer(?:\s*\((\d+s)\)|\s*·\s*(.+))$/, (m, sec, tail) => {
+            const prefix = USE_TW ? '正在使用電腦' : '正在使用电脑';
+            if (sec) return prefix + ' (' + sec + ')';
+            const transTail = tail
+                .replace(/Thinking\s*\((\d+s)\)\.\.\./g, '思考中 ($1)...')
+                .replace(/Thinking\.\.\./g, '思考中...');
+            return prefix + ' · ' + transTail;
+        }],
+        [/^Your network blocked voice dictation\.\s*Ask your admin to allow HTTP\/2 to\s+(.+?)\s+and exempt it from TLS inspection\.$/i, (m, host) => USE_TW
+            ? ('您的網路封鎖了語音聽寫。請聯絡管理員允許連線至 ' + host + ' 的 HTTP/2，並將其排除於 TLS 檢查之外。')
+            : ('您的网络阻止了语音听写。请联系管理员允许到 ' + host + ' 的 HTTP/2 连接，并将其从 TLS 检查中排除。')],
+        [/^Your network blocked voice dictation\.\s*Ask your admin to allow HTTP\/2 to\s+(.+?)\.$/i, (m, host) => USE_TW
+            ? ('您的網路封鎖了語音聽寫。請聯絡管理員允許連線至 ' + host + ' 的 HTTP/2。')
+            : ('您的网络阻止了语音听写。请联系管理员允许到 ' + host + ' 的 HTTP/2 连接。')],
+        [/^Your network blocked voice dictation\.\s*Ask your admin to exempt\s+(.+?)\s+from TLS inspection\.$/i, (m, host) => USE_TW
+            ? ('您的網路封鎖了語音聽寫。請聯絡管理員將 ' + host + ' 排除於 TLS 檢查之外。')
+            : ('您的网络阻止了语音听写。请联系管理员将 ' + host + ' 从 TLS 检查中排除。')],
+        [/^Your network's proxy blocked voice dictation\.\s*Ask your admin to allow connections to\s+(.+?)\.$/i, (m, host) => USE_TW
+            ? ('您的網路代理伺服器封鎖了語音聽寫。請聯絡管理員允許連線至 ' + host + '。')
+            : ('您的网络代理阻止了语音听写。请联系管理员允许连接到 ' + host + '。')],
+
+        // v2.42.0 ICU 复数与动态计数规则（整合 PR #80，已去重）
+        [/^Update all\s+(\d+)\s+plugins?$/i, (_m, n) => USE_TW ? ('更新全部 ' + n + ' 個外掛程式') : ('更新全部 ' + n + ' 个插件')],
+        [/^(\d+)\s+auto-updated plugins? needs? setup$/i, (_m, n) => USE_TW ? (n + ' 個自動更新的外掛程式需要完成設定') : (n + ' 个自动更新的插件需要完成设置')],
+        [/^(\d+)\s+auto-updated\s*·\s*(\d+)\s+needs? setup$/i, (_m, a, b) => USE_TW ? ('已自動更新 ' + a + ' 個 · ' + b + ' 個需要設定') : ('已自动更新 ' + a + ' 个 · ' + b + ' 个需要设置')],
+        [/^(\d+)\s+auto-updated$/i, (_m, n) => USE_TW ? ('已自動更新 ' + n + ' 個') : ('已自动更新 ' + n + ' 个')],
+        [/^(\d+)\s+plugins? blocked by organization policy (?:is|are) skipped\.$/i, (_m, n) => USE_TW ? ('已略過 ' + n + ' 個遭組織原則封鎖的外掛程式。') : ('已跳过 ' + n + ' 个被组织策略阻止的插件。')],
+        [/^(\d+)\s+plugins?\.\s*All plugins in this bundle are blocked by organization policy\.$/i, (_m, n) => USE_TW ? (n + ' 個外掛程式。此套件中的所有外掛程式均已遭組織原則封鎖。') : (n + ' 个插件。此套件中的所有插件均已被组织策略阻止。')],
+        [/^(\d+)\s+plugins?\.\s*Remaining plugins are blocked by organization policy\.$/i, (_m, n) => USE_TW ? (n + ' 個外掛程式。其餘外掛程式均已遭組織原則封鎖。') : (n + ' 个插件。其余插件均已被组织策略阻止。')],
+        [/^(\d+)\s+plugin updates? available$/i, (_m, n) => USE_TW ? ('有 ' + n + ' 個外掛程式更新可用') : ('有 ' + n + ' 个插件更新可用')],
+        [/^(\d+)\s+updates? available$/i, (_m, n) => USE_TW ? ('有 ' + n + ' 個更新可用') : ('有 ' + n + ' 个更新可用')],
+        [/^(\d+)\s+updates? failed:\s*(.+)$/i, (_m, n, reason) => USE_TW ? (n + ' 個更新失敗：' + reason) : (n + ' 个更新失败：' + reason)],
+        [/^(\d+)\s+remote devices? connected to this computer\.$/i, (_m, n) => USE_TW ? ('已有 ' + n + ' 台遠端裝置連線至此電腦。') : ('已有 ' + n + ' 台远程设备连接到此计算机。')],
+        [/^Remote active\s*\((\d+)\)$/i, (_m, n) => USE_TW ? ('遠端作用中 (' + n + ')') : ('远程已连接 (' + n + ')')],
+        [/^Connected\s+(\d+)\s+hrs? ago$/i, (_m, n) => USE_TW ? (n + ' 小時前已連線') : (n + ' 小时前已连接')],
+        [/^Connected\s+(\d+)\s+mins? ago$/i, (_m, n) => USE_TW ? (n + ' 分鐘前已連線') : (n + ' 分钟前已连接')],
+        [/^Commit\s+(\d+)\s+file changes?$/i, (_m, n) => USE_TW ? ('提交 ' + n + ' 個檔案變更') : ('提交 ' + n + ' 个文件更改')],
+        [/^Allow for\s+(\d+)\s+hours?$/i, (_m, n) => USE_TW ? ('允許 ' + n + ' 小時') : ('允许 ' + n + ' 小时')],
+        [/^Allow for\s+(\d+)\s+minutes?$/i, (_m, n) => USE_TW ? ('允許 ' + n + ' 分鐘') : ('允许 ' + n + ' 分钟')],
+        [/^Closed\s+(\d+)\s+terminals?$/i, (_m, n) => USE_TW ? ('已關閉 ' + n + ' 個終端機') : ('已关闭 ' + n + ' 个终端')],
+        [/^(\d+)\s+agent invitations?$/i, (_m, n) => USE_TW ? (n + ' 則代理邀請') : (n + ' 条智能体邀请')],
+        [/^(\d+)\s+project invitations?$/i, (_m, n) => USE_TW ? (n + ' 則專案邀請') : (n + ' 条项目邀请')],
+        [/^Message pending\.\s*(?:(\d+)\s+messages pending\.\s*)?Agent is idle\.\s*Use Send all or cancel\.$/i, () => USE_TW ? '有待傳送訊息。代理目前閒置，請使用「全部傳送」或取消。' : '有待发送消息。智能体当前空闲，请使用“全部发送”或取消。'],
+        [/^Message pending\.\s*(?:(\d+)\s+messages pending\.\s*)?Agent is idle\.$/i, () => USE_TW ? '有待傳送訊息。代理目前閒置。' : '有待发送消息。智能体当前空闲。'],
+        [/^Message pending\.\s*(?:(\d+)\s+messages pending\.\s*)?Sends after the current step\.$/i, () => USE_TW ? '有待傳送訊息，將於目前步驟後傳送。' : '有待发送消息，将在当前步骤后发送。'],
+        [/^Message pending\.\s*(?:(\d+)\s+messages pending\.\s*)?Waiting for agent to stop\.$/i, () => USE_TW ? '有待傳送訊息，正在等待代理停止。' : '有待发送消息，正在等待智能体停止。'],
+        [/^(\d+)\s+pending messages? not sent\.\s*Use Send all or cancel\.$/i, (_m, n) => USE_TW ? (n + ' 則待傳送訊息尚未送出。請使用「全部傳送」或取消。') : (n + ' 条待发送消息未发出。请使用“全部发送”或取消。')],
+        [/^(\d+)\s+pending messages? not sent\.$/i, (_m, n) => USE_TW ? (n + ' 則待傳送訊息尚未送出。') : (n + ' 条待发送消息未发出。')],
+        [/^(\d+)\s+calls?\s*·\s*(.+)$/i, (_m, n, dur) => USE_TW ? (n + ' 次通話 · ' + dur) : (n + ' 次通话 · ' + dur)],
+        [/^(\d+)\s+chats? (?:was|were) already imported and (?:was|were) skipped\.$/i, (_m, n) => USE_TW ? (n + ' 個對話先前已匯入，已略過。') : (n + ' 个会话此前已导入，已跳过。')],
+        [/^…\s*\((\d+)\s+lines? above hidden\)$/i, (_m, n) => USE_TW ? ('…（已隱藏上方 ' + n + ' 行）') : ('…（已隐藏上方 ' + n + ' 行）')],
+        [/^Show\s+(\d+)\s+earlier steps?$/i, (_m, n) => USE_TW ? ('顯示前 ' + n + ' 步') : ('显示前 ' + n + ' 步')],
+        [/^Stopping\s+(\d+)\s+tasks?$/i, (_m, n) => USE_TW ? ('正在停止 ' + n + ' 個任務') : ('正在停止 ' + n + ' 个任务')],
+        [/^Preparing tool calls\s*\((\d+)\)$/i, (_m, n) => USE_TW ? ('正在準備工具呼叫 (' + n + ')') : ('正在准备工具调用 (' + n + ')')],
+        [/^Review\s+(\d+)\s+comments?$/i, (_m, n) => USE_TW ? ('檢閱 ' + n + ' 則評論') : ('审阅 ' + n + ' 条评论')],
+        [/^(.+?)\s*·\s*(\d+)\s+items? ready to import$/i, (_m, app, n) => USE_TW ? (app + ' · ' + n + ' 項可匯入') : (app + ' · ' + n + ' 项可导入')],
+        [/^You can attach up to\s+(\d+)\s+files? per message\.$/i, (_m, n) => USE_TW ? ('每則訊息最多可附加 ' + n + ' 個檔案。') : ('每条消息最多可附加 ' + n + ' 个文件。')],
+        [/^(\d+)\s+recent local sessions? from the last 30 days$/i, (_m, n) => USE_TW ? ('過去 30 天內有 ' + n + ' 個近期本機對話') : ('过去 30 天内有 ' + n + ' 个近期本地会话')],
+        [/^(\d+)\s+rule items? from selected apps$/i, (_m, n) => USE_TW ? ('來自所選應用程式的 ' + n + ' 項規則') : ('来自所选应用的 ' + n + ' 项规则')],
+        [/^(.+?)\s+(\d+)\s+skills? (?:was|were) not uploaded\.$/i, (_m, app, n) => USE_TW ? (app + ' 有 ' + n + ' 項技能未上傳。') : (app + ' 有 ' + n + ' 个技能未上传。')],
+        [/^The folder "(.+?)" exceeds the\s+(\d+)\s+file upload limit\.$/i, (_m, folder, n) => USE_TW ? ('資料夾「' + folder + '」超過 ' + n + ' 個檔案的上傳上限。') : ('文件夹“' + folder + '”超过了 ' + n + ' 个文件的上传上限。')],
+        [/^The folder "(.+?)" is nested deeper than\s+(\d+)\s+levels?\.$/i, (_m, folder, n) => USE_TW ? ('資料夾「' + folder + '」巢狀層級超過 ' + n + ' 層。') : ('文件夹“' + folder + '”嵌套层级超过了 ' + n + ' 层。')],
+        [/^Direct upload limits: up to\s+(\d+)\s+files? and\s+(.+?)\s+per message,\s*or\s+(\d+)\s+files per folder\.$/i, (_m, a, sz, b) => USE_TW ? ('直接上傳限制：每則訊息最多 ' + a + ' 個檔案（共 ' + sz + '），或每個資料夾 ' + b + ' 個檔案。') : ('直接上传限制：每条消息最多 ' + a + ' 个文件（共 ' + sz + '），或每个文件夹 ' + b + ' 个文件。')],
+        [/^\+(\d+)\s+more lines?$/i, (_m, n) => USE_TW ? ('還有 ' + n + ' 行') : ('还有 ' + n + ' 行')],
+        [/^(\d+)\s+Conflicts?$/i, (_m, n) => USE_TW ? (n + ' 項衝突') : (n + ' 个冲突')],
+        [/^(\d+)\s+invites?$/i, (_m, n) => USE_TW ? (n + ' 則邀請') : (n + ' 条邀请')],
+        [/^(\d+)\s+apps?$/i, (_m, n) => USE_TW ? (n + ' 個應用程式') : (n + ' 个应用')],
+        [/^(\d+)\s+text resources?$/i, (_m, n) => USE_TW ? (n + ' 項文字資源') : (n + ' 个文本资源')],
+        [/^([\d,]+)\s*\/\s*([\d,]+)\s+tokens\s*\(([\d.]+%)\)$/i, (_m, used, total, pct) => used + ' / ' + total + ' Token (' + pct + ')'],
+        [/^\+(\d+)\s+added\s*·\s*(\d+)\s+removed$/i, (_m, a, b) => '新增 ' + a + ' · 移除 ' + b],
+
+        // v2.43.0 新增动态模板（市场、远程计算机权限、云端删除、媒体加载、用量配额、自定义语言等）
+        [/^Agent note\s*\(unverified\):\s*(.+)$/i, (_m, note) => (USE_TW ? '代理備註（未驗證）：' : '智能体备注（未验证）：') + note],
+        [/^Allowed host\s+"(.+?)"\s+must be an exact DNS hostname\s*\(for example,\s*api\.example\.com\)\.?$/i, (_m, host) => USE_TW ? ('允許的主機「' + host + '」必須是精確的 DNS 主機名稱（例如 api.example.com）。') : ('允许的主机“' + host + '”必须是精确的 DNS 主机名（例如 api.example.com）。')],
+        [/^Wildcard host\s+"(.+?)"\s+is not supported\.\s*Enter exact DNS hostnames\s*\(for example,\s*api\.example\.com\)\.?$/i, (_m, host) => USE_TW ? ('不支援萬用字元主機「' + host + '」。請輸入精確的 DNS 主機名稱（例如 api.example.com）。') : ('不支持通配符主机“' + host + '”。请输入精确的 DNS 主机名（例如 api.example.com）。')],
+        [/^(Audio|Image|Video):\s*"(.+?)"$/i, (_m, kind, alt) => {
+            const k = kind.toLowerCase();
+            const lbl = k === 'audio' ? (USE_TW ? '音訊' : '音频') : k === 'video' ? (USE_TW ? '影片' : '视频') : (USE_TW ? '圖片' : '图片');
+            return USE_TW ? (lbl + '：「' + alt + '」') : (lbl + '：“' + alt + '”');
+        }],
+        [/^Authorize in\s+(.+)$/i, (_m, app) => USE_TW ? ('在 ' + app + ' 中授權') : ('在 ' + app + ' 中授权')],
+        [/^Available to your cloud conversations as\s+(.+)$/i, (_m, name) => (USE_TW ? '在您的雲端對話中顯示為 ' : '在您的云端会话中显示为 ') + name],
+        [/^Billing is not enabled for your organization\.\s*Please ask your administrator to review billing in the Gemini Admin Console at\s+(.+?)\.?$/i, (_m, url) => USE_TW ? ('您的組織尚未啟用計費功能。請聯絡管理員前往 Gemini 管理主控台檢視計費設定：' + url + '。') : ('您的组织尚未启用计费功能。请联系管理员前往 Gemini 管理控制台查看计费设置：' + url + '。')],
+        [/^Change permissions on\s+(.+)$/i, (_m, name) => USE_TW ? ('變更 ' + name + ' 的權限') : ('更改 ' + name + ' 的权限')],
+        [/^Loading\s+(.+?)\s+permissions\.\.\.$/i, (_m, name) => USE_TW ? ('正在載入 ' + name + ' 權限...') : ('正在加载 ' + name + ' 权限...')],
+        [/^(.+?)\s+Permissions$/i, (_m, name) => name + (USE_TW ? ' 權限' : ' 权限')],
+        [/^(Chat sessions|Commands|MCP servers|Plugins|Prompts|Rules|Skills|Subagents|Tools & setup)\s*\((\d+)\)$/i, (_m, kind, n) => {
+            const kMap = {
+                'chat sessions': ['聊天会话', '聊天對話'],
+                'commands': ['命令', '指令'],
+                'mcp servers': ['MCP 服务器', 'MCP 伺服器'],
+                'plugins': ['插件', '外掛程式'],
+                'prompts': ['提示词', '提示詞'],
+                'rules': ['规则', '規則'],
+                'skills': ['技能', '技能'],
+                'subagents': ['子代理', '子代理'],
+                'tools & setup': ['工具与设置', '工具與設定']
+            };
+            const lbl = kMap[kind.toLowerCase()];
+            return (lbl ? lbl[USE_TW ? 1 : 0] : kind) + ' (' + n + ')';
+        }],
+        [/^Choose what to bring over from\s+(.+?)\.\s*Your existing setup won't be affected\.?$/i, (_m, app) => USE_TW ? ('選擇要從 ' + app + ' 匯入的項目。您現有的設定不會受到影響。') : ('选择要从 ' + app + ' 导入的项目。您现有的设置不会受到影响。')],
+        [/^Import from\s+(.+)$/i, (_m, app) => (USE_TW ? '從 ' + app + ' 匯入' : '从 ' + app + ' 导入')],
+        [/^Click to load\s+(?:(audio|video|image)\s+)?from\s+(.+)$/i, (_m, kind, host) => {
+            const k = (kind || '').toLowerCase();
+            const kZh = k === 'audio' ? (USE_TW ? '音訊' : '音频') : k === 'video' ? (USE_TW ? '影片' : '视频') : k === 'image' ? (USE_TW ? '圖片' : '图片') : '';
+            return (USE_TW ? '按一下以從 ' : '点击以从 ') + host + (USE_TW ? ' 載入' : ' 加载') + kZh;
+        }],
+        [/^Loaded\s+(audio|image|video)\s+from\s+(.+)$/i, (_m, kind, host) => {
+            const k = kind.toLowerCase();
+            const kZh = k === 'audio' ? (USE_TW ? '音訊' : '音频') : k === 'video' ? (USE_TW ? '影片' : '视频') : (USE_TW ? '圖片' : '图片');
+            return (USE_TW ? '已從 ' : '已从 ') + host + (USE_TW ? ' 載入' : ' 加载') + kZh;
+        }],
+        [/^Could not add marketplace:\s*(.+)$/i, (_m, err) => (USE_TW ? '無法新增市集：' : '无法添加市场：') + err],
+        [/^Detected setup that can be added to\s+(.+)$/i, (_m, app) => USE_TW ? ('偵測到可新增至 ' + app + ' 的設定') : ('检测到可添加到 ' + app + ' 的设置')],
+        [/^Display language was automatically set to\s+(.+?)\s+based on your system settings\.?$/i, (_m, loc) => USE_TW ? ('已根據您的系統設定，自動將顯示語言設為 ' + loc + '。') : ('已根据您的系统设置，自动将显示语言设为 ' + loc + '。')],
+        [/^Marketplace:\s*(.+)$/i, (_m, label) => (USE_TW ? '市集：' : '市场：') + label],
+        [/^New\s+(.+?)\s+Workspace$/i, (_m, surface) => {
+            const sMap = { cloud: ['云端', '雲端'], remote: ['远程', '遠端'], local: ['本地', '本機'], custom: ['自定义', '自訂'] };
+            const sPair = sMap[surface.trim().toLowerCase()];
+            const sZh = sPair ? sPair[USE_TW ? 1 : 0] : surface;
+            return USE_TW ? ('新增 ' + sZh + ' 工作區') : ('新建' + sZh + '工作区');
+        }],
+        [/^Open\s+(.+?)\?\s*Terminal hyperlinks can point to a different address than the displayed text\.?$/i, (_m, url) => USE_TW ? ('要開啟 ' + url + ' 嗎？終端機超連結指向的位址可能與顯示文字不同。') : ('要打开 ' + url + ' 吗？终端超链接指向的地址可能与显示的文本不同。')],
+        [/^Permanently delete this (project|workspace) including\s+(.+?)\.?$/i, (_m, kind, conv) => {
+            const kZh = kind.toLowerCase() === 'workspace' ? (USE_TW ? '此工作區' : '此工作区') : (USE_TW ? '此專案' : '此项目');
+            return (USE_TW ? '永久刪除' : '永久删除') + kZh + '（包含 ' + conv + '）。';
+        }],
+        [/^Permanently delete\s+(.+?)\s+including\s+(.+?)\.?$/i, (_m, name, conv) => (USE_TW ? '永久刪除 ' : '永久删除 ') + name + '（包含 ' + conv + '）。'],
+        [/^Permanently delete\s+(.+?)\.?$/i, (_m, name) => (USE_TW ? '永久刪除 ' : '永久删除 ') + name + '。'],
+        [/^Point at a\s+(.+?)\s+on any HTTPS server,\s*or at a git remote that contains one\.?$/i, (_m, file) => USE_TW ? ('指向任何 HTTPS 伺服器上的 ' + file + '，或指向包含此檔案的 Git 遠端存放庫。') : ('指向任何 HTTPS 服务器上的 ' + file + '，或指向包含该文件的 Git 远程仓库。')],
+        [/^Run of\s+"(.+?)"\s+failed\.?$/i, (_m, name) => USE_TW ? ('「' + name + '」執行失敗。') : ('“' + name + '”运行失败。')],
+        [/^Select workspace,\s*current:\s*(.+?)\s*\(([^()]+)\)$/i, (_m, name, badge) => (USE_TW ? '選擇工作區，目前：' : '选择工作区，当前：') + name + ' (' + badge + ')'],
+        [/^Select workspace,\s*current:\s*(.+)$/i, (_m, name) => (USE_TW ? '選擇工作區，目前：' : '选择工作区，当前：') + name],
+        [/^Subagent:\s*(.+)$/i, (_m, name) => '子代理：' + name],
+        [/^Synced\s+(.+)$/i, (_m, time) => '已同步 ' + time],
+        [/^This (project|workspace) is managed by the\s+(.+?)\s+automation and can only be deleted by deleting that automation\.?$/i, (_m, kind, name) => {
+            const kZh = kind.toLowerCase() === 'workspace' ? (USE_TW ? '此工作區' : '此工作区') : (USE_TW ? '此專案' : '此项目');
+            return USE_TW ? (kZh + '由「' + name + '」自動化任務管理，只能透過刪除該自動化任務來刪除。') : (kZh + '由“' + name + '”自动化任务管理，只能通过删除该自动化任务来删除。');
+        }],
+        [/^Up to\s+(\d+)\s+characters\s*\(for example,\s*Dutch\s*\(Nederlands\)\s*or concise Formal Japanese\)\.?$/i, (_m, n) => USE_TW ? ('最多 ' + n + ' 個字元（例如：Dutch (Nederlands) 或「簡潔正式日語」）。') : ('最多 ' + n + ' 个字符（例如：Dutch (Nederlands) 或“简洁正式日语”）。')],
+        [/^You have hit your (weekly|daily|monthly|\d+-hour) limit,\s*(?:it will refresh|it refreshes|refreshes) in (.+?)\.\s*Contact your administrator for pay-as-you-go overages\.?$/i, (_m, unit, when) => {
+            const l = unit.toLowerCase();
+            const uTw = l === 'weekly' ? '每週額度' : l === 'daily' ? '每日額度' : l === 'monthly' ? '每月額度' : (' ' + l.replace(/-hour$/i, '') + ' 小時');
+            const uSc = l === 'weekly' ? '每周额度' : l === 'daily' ? '每日额度' : l === 'monthly' ? '每月额度' : (' ' + l.replace(/-hour$/i, '') + ' 小时');
+            const dur = formatUsageDuration(when) || when;
+            return USE_TW ? ('您已達到' + uTw + '限制，將於 ' + dur + ' 後重設。請聯絡您的管理員取得隨用隨付超額用量。') : ('您已达到' + uSc + '限制，将于 ' + dur + ' 后刷新。请联系您的管理员获取按需超额用量。');
+        }],
+        [/^Your daily limit refreshes in\s+(.+?)\.?$/i, (_m, when) => {
+            const dur = formatUsageDuration(when) || when;
+            return USE_TW ? ('您的每日配額將於 ' + dur + ' 後重設。') : ('您的每日限额将于 ' + dur + ' 后刷新。');
+        }],
 
         // 安全白名单通用动作按钮模板（仅匹配受控 UI 实体名词，防止单字或代码标识符误翻）
         [/^(Add|Cancel|Close|Configure|Connect|Delete|Disconnect|Enable|Install|New|Open|Reconnect|Remove|Restart|Stop|Toggle|View)\s+(?:the\s+)?([a-zA-Z][a-zA-Z ]{1,30})(\??)$/i, (m, verb, noun, qMark) => {
@@ -2577,6 +2828,22 @@
         }
         if ((valNorm === 'Type' || valNorm === 'Command') && findSidecarDetailsModal(p)) {
             return valNorm === 'Type' ? (USE_TW ? '類型' : '类型') : (USE_TW ? '指令' : '命令');
+        }
+        if (valNorm === 'Language') {
+            const row = p.parentElement && p.parentElement.parentElement ? p.parentElement.parentElement : p.parentElement;
+            const rowText = row ? getParentText(row) : pText;
+            if (/Display language for the application interface|应用程序界面的显示语言|應用程式介面的顯示語言/i.test(rowText)) {
+                return USE_TW ? '語言' : '语言';
+            }
+        }
+        if (valNorm === 'Unpair' && (p.tagName === 'BUTTON' || (typeof p.closest === 'function' && p.closest('button')))) {
+            return USE_TW ? '取消配對' : '取消配对';
+        }
+        if (valNorm === 'Preferences' && typeof p.closest === 'function' && p.closest('nav, aside, [role="navigation"]')) {
+            return USE_TW ? '偏好設定' : '首选项';
+        }
+        if (valNorm === 'Recents' && typeof p.closest === 'function' && p.closest('nav, aside, [role="navigation"]')) {
+            return USE_TW ? '最近項目' : '最近';
         }
         if (/messages sent after this turn|本轮之后发送的消息|本輪之後傳送的訊息/i.test(pText)) {
             if (valNorm === 'Applies to') return USE_TW ? '適用於 ' : '适用于 ';
@@ -3254,7 +3521,7 @@
         if (valNorm === 'Keep track of your current AI Credits in the') {
             return USE_TW ? '您可以在此檢視目前的 AI 點數：' : '您可以在此查看当前的 AI 额度：';
         }
-        if (valNorm === '.' && /Keep track of your current AI Credits|Models Tab|模型选项卡|模型分頁/i.test(pText)) {
+        if (valNorm === '.' && /Keep track of your current AI Credits|Models Tab|Usage Tab|模型选项卡|模型分頁|用量选项卡|用量分頁/i.test(pText)) {
             return '。';
         }
         if (valNorm === 'Authentication' && (p.tagName === 'LEGEND' || p.closest?.('[role="dialog"], form'))) {
@@ -3307,6 +3574,68 @@
         if (p.closest?.('[data-testid="rewind-request-step"]')) {
             if (valNorm === 'Rewind') return '回退';
             if (valNorm === 'Rewind to before') return '回退至此之前';
+        }
+        // v2.43.0 分段 JSX 与上下文限定词（角标颜色、语言回退条、记忆、设备、市场、授权、永久删除/自动化管理）
+        if (valNorm === 'Revert' && p.closest?.('[data-testid="auto-locale-butter-bar"]')) {
+            return USE_TW ? '還原' : '还原';
+        }
+        const inBadgeRow = !!p.closest?.('[data-testid="sidebar-notification-badge-color-setting-row"]');
+        const badgeListbox = !inBadgeRow && p.closest?.('[role="listbox"], [role="option"]') ? p.closest('[role="listbox"]') : null;
+        if (inBadgeRow || (badgeListbox && /Subtle|Amber|柔和|琥珀色/.test(getParentText(badgeListbox)))) {
+            const badgeColors = {
+                'Accent': ['强调颜色', '強調顏色'],
+                'Red': ['红色', '紅色'],
+                'Amber': ['琥珀色', '琥珀色'],
+                'Subtle': ['柔和', '柔和']
+            };
+            if (Object.prototype.hasOwnProperty.call(badgeColors, valNorm)) {
+                return badgeColors[valNorm][USE_TW ? 1 : 0];
+            }
+        }
+        if (valNorm === 'Devices' && (p.closest?.('nav, aside, [role="navigation"], [data-testid="settings-search-results"]') || p.tagName === 'H1' || p.tagName === 'H2')) {
+            return USE_TW ? '裝置' : '设备';
+        }
+        if (valNorm === 'Memory' && (p.closest?.('#memory, nav, aside, [role="navigation"], [data-testid="settings-search-results"]') || /Remember your preferences across local chats|记住您在本地对话之间|記住您在本機對話之間|Saved memories|已保存的记忆|已儲存的記憶|Turn on Memory|开启“记忆”|開啟「記憶」/.test(pText) || /Remember your preferences across local chats|记住您在本地对话之间|記住您在本機對話之間/.test(p.parentElement?.parentElement ? getParentText(p.parentElement.parentElement) : ''))) {
+            return USE_TW ? '記憶' : '记忆';
+        }
+        if ((valNorm === 'Summary' || valNorm === 'Preferences') && p.closest?.('#memory')) {
+            return valNorm === 'Summary' ? '摘要' : (USE_TW ? '偏好設定' : '偏好设置');
+        }
+        if (valNorm === 'Marketplaces' && (p.tagName === 'H1' || p.tagName === 'H2' || p.tagName === 'H3' || p.closest?.('button, [role="tab"], nav, aside, [role="dialog"]'))) {
+            return USE_TW ? '市集' : '市场';
+        }
+        if (valNorm === 'Synced' && p.parentElement?.parentElement && /Added by you|由您添加|由您新增|Marketplaces|市场|市集|marketplace/i.test(getParentText(p.parentElement.parentElement))) {
+            return '已同步';
+        }
+        if (valNorm === 'Policy' && p.closest?.('[data-tooltip-id], [role="tooltip"], [role="option"], [role="listbox"]')) {
+            return USE_TW ? '原則' : '策略';
+        }
+        if (valNorm === 'Authorize' && (p.tagName === 'BUTTON' || p.closest?.('button'))) {
+            return USE_TW ? '授權' : '授权';
+        }
+        if (valNorm === 'Point at a' && /on any HTTPS server|marketplace\.json/i.test(pText)) {
+            return USE_TW ? '指向任何 HTTPS 伺服器上的 ' : '指向任何 HTTPS 服务器上的 ';
+        }
+        if (valNorm === 'on any HTTPS server, or at a git remote that contains one.' && (pText.includes('Point at a') || pText.includes('指向任何 HTTPS'))) {
+            return USE_TW ? '，或指向包含此檔案的 Git 遠端存放庫。' : '，或指向包含该文件的 Git 远程仓库。';
+        }
+        if (valNorm === 'Billing is not enabled for your organization. Please ask your administrator to review billing in the Gemini Admin Console at') {
+            return USE_TW ? '您的組織尚未啟用計費功能。請聯絡管理員前往 Gemini 管理主控台檢視計費設定：' : '您的组织尚未启用计费功能。请联系管理员前往 Gemini 管理控制台查看计费设置：';
+        }
+        if (valNorm === '.' && /Billing is not enabled for your organization|Gemini Admin Console|Gemini 管理控制台|Gemini 管理主控台/i.test(pText)) {
+            return '。';
+        }
+        if ((valNorm === 'This project is managed by the' || valNorm === 'This workspace is managed by the') && /automation and can only be deleted/i.test(pText)) {
+            return valNorm.includes('workspace')
+                ? (USE_TW ? '此工作區由 ' : '此工作区由 ')
+                : (USE_TW ? '此專案由 ' : '此项目由 ');
+        }
+        const delOwnerText = p.tagName === 'STRONG' && p.parentElement ? getParentText(p.parentElement) : pText;
+        if (/^(?:Permanently delete|永久删除|永久刪除)(?:\s|$)/.test(delOwnerText)) {
+            if (valNorm === 'this project') return USE_TW ? '此專案' : '此项目';
+            if (valNorm === 'this workspace') return USE_TW ? '此工作區' : '此工作区';
+            if (valNorm === 'including') return '（包含 ';
+            if (valNorm === '.') return /including|（包含/.test(delOwnerText) ? '）。' : '。';
         }
         return null;
     }
@@ -4623,6 +4952,7 @@
             sectionTitle: '汉化与语言 (Antigravity CN)',
             langLabel: '界面语言',
             langDesc: '实时切换界面、菜单、托盘与伴生面板语言（免重启）。',
+            langDescOfficial: (l) => '已检测到客户端官方原生中文（' + l + '），当前切换仅作用于原生菜单、托盘、插件市场及官方漏译词条。',
             policyLabel: '汉化包更新策略',
             policyDesc: '默认仅手动检查，保持零后台联网；需要时可按需检查或随客户端联动更新。',
             policyManual: '仅手动检查（推荐·稳健）',
@@ -4669,6 +4999,7 @@
             sectionTitle: '漢化與語言 (Antigravity CN)',
             langLabel: '介面語言',
             langDesc: '即時切換介面、選單、系統匣與伴生面板語言（免重啟）。',
+            langDescOfficial: (l) => '已偵測到用戶端官方原生中文（' + l + '），目前切換僅套用於原生選單、系統匣、外掛程式市集與官方漏譯詞條。',
             policyLabel: '漢化包更新原則',
             policyDesc: '預設僅手動檢查，保持零背景連線；需要時可手動檢查或隨用戶端自動更新。',
             policyManual: '僅手動檢查（推薦·穩健）',
@@ -4715,6 +5046,7 @@
             sectionTitle: 'Language & Localization (Antigravity CN)',
             langLabel: 'Interface Language',
             langDesc: 'Switch UI, native menu, tray, and sidecar language immediately without restarting.',
+            langDescOfficial: (l) => 'Official built-in Chinese (' + l + ') is active; switching here applies to native menus, tray, marketplace, and untranslated items.',
             policyLabel: 'Localization Update Policy',
             policyDesc: 'Manual by default (zero background network traffic).',
             policyManual: 'Manual only (Recommended)',
@@ -4763,7 +5095,21 @@
         return CARD_COPY[activeLocale] || CARD_COPY['zh-CN'];
     }
 
-    const APP_SETTINGS_TITLE_RE = /^(?:Application|App Settings|App|应用设置|應用程式設定|應用設定)$/i;
+    const APP_SETTINGS_TITLE_RE = /^(?:General|Application|App Settings|App|常规|通用|通用常规|常规设置|一般|一般設定|应用|应用设置|應用程式|應用程式設定|應用設定)$/i;
+
+    function getOfficialNativeLocale() {
+        try {
+            const uiLang = typeof globalThis !== 'undefined' && globalThis.chrome && globalThis.chrome.i18n && typeof globalThis.chrome.i18n.getUILanguage === 'function'
+                ? String(globalThis.chrome.i18n.getUILanguage() || '').trim()
+                : '';
+            if (/^zh(?:[-_]|$)/i.test(uiLang)) return uiLang;
+            const lang = typeof document !== 'undefined' && document.documentElement
+                ? String(document.documentElement.lang || '').trim()
+                : '';
+            if (/^zh(?:[-_]|$)/i.test(lang)) return lang;
+        } catch (_e) {}
+        return '';
+    }
 
     function findAppSettingsContainer() {
         if (typeof document === 'undefined' || !document.body) return null;
@@ -4776,8 +5122,8 @@
                 const next = cur.nextElementSibling;
                 if (!next || next.nodeType !== Node.ELEMENT_NODE) continue;
                 const cls = String(next.className || '');
-                const hasCard = Boolean(next.querySelector && next.querySelector('.agy-card'));
-                if (hasCard || cls.includes('flex-col')) {
+                const hasCard = Boolean(next.querySelector && (next.querySelector('.agy-card') || next.querySelector('#general-interface-layout')));
+                if (hasCard || cls.includes('flex-col') || cls.includes('space-y-')) {
                     return next;
                 }
             }
@@ -4926,6 +5272,12 @@
         card.className = 'agy-card bg-transparent rounded-xl border border-border overflow-hidden divide-y divide-border';
 
         // 1. 界面语言（0ms 乐观热切，后台同步主进程与托盘/菜单/Sidecar）
+        const officialNativeLocale = getOfficialNativeLocale();
+        if (officialNativeLocale) {
+            container.setAttribute('data-ag-cn-official-i18n', officialNativeLocale);
+        } else {
+            container.removeAttribute('data-ag-cn-official-i18n');
+        }
         const langBtns = document.createElement('div');
         langBtns.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
         for (const [locVal, locText] of [['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English (Original)']]) {
@@ -4938,7 +5290,8 @@
                 }).catch(() => {});
             }));
         }
-        card.appendChild(buildSettingRow(copy.langLabel, copy.langDesc, langBtns));
+        const langRowDesc = officialNativeLocale ? copy.langDescOfficial(officialNativeLocale) : copy.langDesc;
+        card.appendChild(buildSettingRow(copy.langLabel, langRowDesc, langBtns));
 
         // 2. 更新策略
         const policySelect = document.createElement('select');
